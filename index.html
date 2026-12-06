@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="uz" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Moliyaviy reja</title>
+<meta name="description" content="Oilaviy byudjet: daromad, xarajat, jamg'arma, maqsadlar va qarzlar. Telefon va kompyuterda ishlaydi, ma'lumotlar faqat qurilmangizda saqlanadi.">
+<meta name="theme-color" content="#f3f5f9">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Moliyaviy reja">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="stylesheet" href="css/app.css">
+<script>
+  /* Rang rejimini sahifa chizilishidan oldin qo'yamiz (miltillashning oldini olish uchun) */
+  (function () {
+    try {
+      var s = JSON.parse(localStorage.getItem('moliyaviy-reja:v1'));
+      var t = s && s.ui && s.ui.theme;
+      if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+    } catch (e) { /* e'tibor bermaymiz */ }
+  })();
+</script>
+</head>
+<body>
+<noscript><p style="padding:24px;font:16px system-ui">Bu ilova ishlashi uchun brauzerda JavaScript yoqilgan bo'lishi kerak.</p></noscript>
+
+<div class="app" id="app">
+  <aside class="side" id="side" aria-label="Asosiy menyu">
+    <a class="brand" href="#/">
+      <span class="logo lg" aria-hidden="true"><svg viewBox="0 0 32 32" width="24" height="24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 21.5 12.5 15l4.5 4.5L25.5 10"/><path d="M20 10h5.5v5.5"/></svg></span>
+      <span class="brand-t"><b>Moliyaviy reja</b><small>Oilaviy byudjet</small></span>
+    </a>
+    <nav class="side-nav" id="side-nav" aria-label="Bo'limlar"></nav>
+    <div class="side-foot" id="side-foot"></div>
+  </aside>
+
+  <div class="col">
+    <header class="top" id="top"></header>
+    <div class="ctl" id="ctl" hidden></div>
+    <main id="main" tabindex="-1"></main>
+  </div>
+
+  <nav class="tabs" id="tabs" aria-label="Bo'limlar"></nav>
+</div>
+
+<dialog id="sheet" class="sheet" aria-label="Oyna"></dialog>
+<div id="toasts" class="toasts" aria-live="polite"></div>
+<div id="tip" class="tip" role="tooltip" hidden></div>
+<input type="file" id="import-file" accept="application/json,.json" hidden>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
