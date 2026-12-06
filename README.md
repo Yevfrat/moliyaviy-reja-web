@@ -3,7 +3,7 @@
 Oilaviy byudjetni yuritish uchun oddiy va zamonaviy veb-ilova: **daromad, xarajat, jamg'arma, maqsadlar va qarzlar** bir joyda.
 Telefonda ham, kompyuterda ham qulay ishlaydi. Hech narsa o'rnatish shart emas, ro'yxatdan o'tish ham kerak emas.
 
-**Ochish:** https://yevfrat.github.io/moliyaviy-reja/
+**Ochish:** https://yevfrat.github.io/moliyaviy-reja-web/
 
 <p align="center">
   <img src="docs/screenshots/telefon-bosh-qorongi.jpg" alt="Bosh sahifa (telefon, qorong'i rejim)" width="230">

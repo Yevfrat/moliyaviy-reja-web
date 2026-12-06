@@ -7,7 +7,7 @@ import * as store from '../store.js';
 import { card, head } from './shared.js';
 
 export const APP_VERSION = '1.0';
-export const REPO_URL = 'https://github.com/Yevfrat/moliyaviy-reja';
+export const REPO_URL = 'https://github.com/Yevfrat/moliyaviy-reja-web';
 
 function sf(label, path, v, kind, o = {}) {
   const val = kind === 'pct' ? pctInput(v) : kind === 'int' ? String(v) : kind === 'text' ? v : inputVal(v);
