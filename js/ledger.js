@@ -7,7 +7,9 @@
 //   ts     - "2026-12-06T14:32" (qurilmaning mahalliy sanasi va vaqti)
 //
 // Varaqdagi yozuvlar toifaning oylik "haqiqiy" summasiga avtomatik qo'shiladi. Buning uchun withLedger() hosila
-// holat yasaydi; calc.js unga o'zgarishsiz beriladi. Faqat reja yiliga (S.year) tegishli yozuvlar hisobga olinadi.
+// holat yasaydi; calc.js unga o'zgarishsiz beriladi. Faqat ochiq yilga (S.year) tegishli yozuvlar hisobga olinadi:
+// boshqa yilga o'tganda o'sha yilning yozuvlari (toifasi o'sha yilda bor bo'lsa) hisobga olinadi.
+// Bir oylik toifalar (item.month) varaqda tanlanmaydi; ularga faqat o'z oyidagi yozuvlar qo'shiladi.
 import { parseTs, tsDay, addDays, isoDay } from './format.js';
 
 export const STATUS = { useful: 'Foydali', useless: 'Foydasiz' };
@@ -37,6 +39,7 @@ export function ledgerSums(S) {
     if (!it) continue;
     const p = parseTs(e.ts);
     if (!p || p.y !== S.year) continue;
+    if (typeof it.month === 'number' && it.month !== p.m - 1) continue; // bir oylik toifa faqat o'z oyidagi yozuvni oladi
     let arr = out.get(it.id);
     if (!arr) {
       arr = new Array(12).fill(0);
@@ -186,12 +189,23 @@ export function lastByName(S, name) {
   return null;
 }
 
-/** Reja yiliga tushmaydigan yozuvlar soni (ular faqat varaqda ko'rinadi). */
-export function outsideYear(S) {
-  let n = 0;
+/**
+ * Ochiq yilga tushmaydigan yozuvlar: other - boshqa reja yiliga tegishli (o'sha yil ochilganda hisobga olinadi),
+ * lost - reja yili umuman yo'q (yil qo'shilmaguncha faqat varaqda ko'rinadi), lostYears - o'sha yillar.
+ */
+export function outsideYears(S) {
+  const plan = new Set([S.year].concat(Object.keys(S.years || {}).map(Number)));
+  const out = { other: 0, lost: 0, lostYears: [] };
   for (const e of S.ledger || []) {
     const p = parseTs(e.ts);
-    if (!p || p.y !== S.year) n += 1;
+    if (p && p.y === S.year) continue;
+    if (p && plan.has(p.y)) {
+      out.other += 1;
+    } else {
+      out.lost += 1;
+      if (p && !out.lostYears.includes(p.y)) out.lostYears.push(p.y);
+    }
   }
-  return n;
+  out.lostYears.sort((a, b) => a - b);
+  return out;
 }

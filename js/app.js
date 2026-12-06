@@ -1,7 +1,7 @@
 // app.js - ilovaning "qobig'i": yo'naltirish (hash), yuqori panel, oy/valyuta tanlash, mavzu, hodisalar
 import * as store from './store.js';
 import { compute } from './calc.js';
-import { blankState } from './defaults.js';
+import { blankState, YEAR_MIN, YEAR_MAX } from './defaults.js';
 import { sampleState } from './sample-data.js';
 import * as charts from './charts.js';
 import { icon, initSheet, initTips, openSheet, closeSheet, isSheetOpen, toast } from './ui.js';
@@ -13,6 +13,8 @@ import * as plan from './views/plan.js';
 import * as goals from './views/goals.js';
 import * as debts from './views/debts.js';
 import * as settings from './views/settings.js';
+import * as year from './views/year.js';
+import * as oneoff from './views/oneoff.js';
 import * as native from './native.js';
 import { withLedger } from './ledger.js';
 
@@ -54,7 +56,7 @@ function renderChrome(S, R) {
   const v = S.ui.view;
   const dark = effectiveTheme(S) === 'dark';
   $('#top').innerHTML = '<div class="top-in"><a class="brand-m" href="#/" aria-label="Bosh sahifa">' + LOGO + '</a><h1 class="page-t">' + esc(TITLES[v]) + '</h1><span class="grow"></span>'
-    + '<span class="chip year">' + S.year + '</span>'
+    + '<button type="button" class="chip year" data-act="year-pick" aria-haspopup="dialog" aria-label="Yilni tanlash (hozir ' + S.year + ')">' + S.year + icon('down', 'dn') + '</button>'
     + '<button type="button" class="icon-btn" data-act="theme-toggle" aria-label="' + (dark ? 'Yorug\' rejim' : 'Qorong\'i rejim') + '">' + icon(dark ? 'sun' : 'moon') + '</button>'
     + '<a class="icon-btn' + (v === 'settings' ? ' on' : '') + '" href="#/sozlama" aria-label="Sozlamalar">' + icon('settings') + '</a></div>';
 
@@ -65,10 +67,10 @@ function renderChrome(S, R) {
   const m0 = S.ui.month;
   const closed = m0 < S.closedThrough;
   ctl.innerHTML = (showM || showC) ? '<div class="ctl-in">'
-    + (showM ? '<div class="stepper"><button type="button" class="icon-btn sm" data-act="month-prev" aria-label="Oldingi oy"' + (m0 === 0 ? ' disabled' : '') + '>' + icon('left') + '</button>'
-      + '<button type="button" class="step-label" data-act="month-pick" aria-haspopup="dialog" aria-label="Oyni tanlash"><b>' + esc(MONTHS[m0]) + '</b><span class="y">' + S.year + '</span>'
+    + (showM ? '<div class="stepper"><button type="button" class="icon-btn sm" data-act="month-prev" aria-label="Oldingi oy"' + (m0 === 0 && S.year <= YEAR_MIN ? ' disabled' : '') + '>' + icon('left') + '</button>'
+      + '<button type="button" class="step-label" data-act="month-pick" aria-haspopup="dialog" aria-label="Yil va oyni tanlash"><b>' + esc(MONTHS[m0]) + '</b><span class="y">' + S.year + '</span>'
       + '<span class="dotk ' + (closed ? 'closed' : 'fc') + '" title="' + (closed ? 'Yopilgan oy' : 'Prognoz') + '"></span>' + icon('down', 'dn') + '</button>'
-      + '<button type="button" class="icon-btn sm" data-act="month-next" aria-label="Keyingi oy"' + (m0 === 11 ? ' disabled' : '') + '>' + icon('right') + '</button></div>' : '<span></span>')
+      + '<button type="button" class="icon-btn sm" data-act="month-next" aria-label="Keyingi oy"' + (m0 === 11 && S.year >= YEAR_MAX ? ' disabled' : '') + '>' + icon('right') + '</button></div>' : '<span></span>')
     + (showC ? '<div class="seg" role="group" aria-label="Valyuta"><button type="button" data-act="cur" data-v="UZS" aria-pressed="' + (S.ui.cur === 'UZS') + '">so\'m</button>'
       + '<button type="button" data-act="cur" data-v="USD" aria-pressed="' + (S.ui.cur === 'USD') + '">$</button></div>' : '') + '</div>' : '';
 
@@ -112,17 +114,10 @@ function route() {
 }
 
 // ------------------------------------------------------------------ umumiy amallar
-function openMonthPicker() {
-  const S = store.get();
-  const grid = MONTHS.map((n, j) => '<button type="button" class="mcell' + (j === S.ui.month ? ' on' : '') + '" data-act="month-set" data-m="' + j + '"><b>' + n + '</b><span>'
-    + (j < S.closedThrough ? icon('lock') + 'yopilgan' : 'prognoz') + '</span></button>').join('');
-  openSheet({ title: S.year + '-yil: oyni tanlang', body: '<div class="mgrid">' + grid + '</div>', plain: true });
-}
-
+// ‹ › (yil chegarasidan o'tish bilan) va yil/oy tanlash oynasi views/year.js da
 const appActions = {
-  'month-prev'() { store.mutate((S) => { S.ui.month = Math.max(0, S.ui.month - 1); }); },
-  'month-next'() { store.mutate((S) => { S.ui.month = Math.min(11, S.ui.month + 1); }); },
-  'month-pick'() { openMonthPicker(); },
+  'month-prev'() { year.stepMonth(-1); },
+  'month-next'() { year.stepMonth(1); },
   'month-set'(el) {
     closeSheet();
     store.mutate((S) => { S.ui.month = +el.dataset.m; });
@@ -133,7 +128,7 @@ const appActions = {
   },
 };
 
-const ACTIONS = Object.assign({}, appActions, home.actions, month.actions, ledger.actions, plan.actions, goals.actions, debts.actions, settings.actions);
+const ACTIONS = Object.assign({}, appActions, home.actions, month.actions, ledger.actions, plan.actions, goals.actions, debts.actions, settings.actions, year.actions, oneoff.actions);
 
 function showOnboarding() {
   openSheet({

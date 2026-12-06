@@ -4,7 +4,9 @@
 //  * Oylar "yopiq" (closedThrough gacha) yoki "ochiq" bo'ladi.
 //  * Yopiq oy: har bir qator = haqiqiy summa (kiritilgan bo'lsa), aks holda reja.
 //  * Ochiq oy: har bir qator = max(hozirgacha kiritilgan haqiqiy summa, reja x (1 + senariy foizi)).
-//  * Qarz to'lovlari "Qarzlar" jadvalidan avtomatik olinadi va senariyga bog'liq emas.
+//  * Qarz to'lovlari "Qarzlar" jadvalidan avtomatik olinadi va senariyga bog'liq emas. Qarz bo'yicha oyda haqiqiy to'lov
+//    kiritilgan bo'lsa (loan.paid), jadvaldagi to'lov o'rniga shu summa olinadi va qoldiq shunga qarab o'zgaradi.
+//  * Oy oxiridagi haqiqiy jamg'arma kiritilgan bo'lsa (savAct), jamg'arma hisobi shu summadan davom etadi.
 //  * Hamma ichki hisob so'mda; ko'rsatishda fK (so'm -> $) ga ko'paytiriladi.
 import { money, parseISO, addMonths, shortName } from './format.js';
 
@@ -45,6 +47,8 @@ export function compute(S, o = {}) {
   const thr = S.thr;
 
   // ---------------------------------------------------------------- qarzlar
+  // Har oy: to'lov = kiritilgan haqiqiy to'lov (bo'lsa), bo'lmasa jadvaldagi oylik to'lov; ikkalasi ham
+  // "qoldiq + shu oy foizi" dan oshmaydi. due - jadvaldagi to'lov, entered - kiritilgan (yoki null).
   const loans = S.loans.map((L) => {
     const f = cfOf(L.cur);
     const r = N(L.rate) / 12;
@@ -52,16 +56,23 @@ export function compute(S, o = {}) {
     const start = N(L.bal);
     const pay = [];
     const bal = [];
+    const due = [];
+    const entered = [];
     let prev = start;
     for (let j = 0; j < 12; j++) {
-      const p = prev <= 0 ? 0 : Math.min(P, prev * (1 + r));
-      const b = Math.max(0, prev * (1 + r) - p);
+      const owed = prev * (1 + r);
+      const a = enteredOf(L.paid, j);
+      const p = prev <= 0 ? 0 : Math.min(a != null ? a : P, owed);
+      const b = Math.max(0, owed - p);
+      due.push(prev <= 0 ? 0 : Math.min(P, owed));
+      entered.push(a);
       pay.push(p);
       bal.push(b);
       prev = b;
     }
     return {
-      id: L.id, name: L.name, cur: L.cur, f, start, rate: N(L.rate), payMonthly: P, pay, bal,
+      id: L.id, name: L.name, cur: L.cur, f, start, rate: N(L.rate), payMonthly: P, pay, bal, due, entered,
+      total: Math.max(N(L.total), start),
       payoff0: nper(start, r, P),
       payoffNow: nper(bal[m0], r, P),
       interest: sum(pay) - (start - bal[11]),
@@ -75,6 +86,7 @@ export function compute(S, o = {}) {
     const f = cfOf(it.cur);
     return {
       id: it.id, name: it.name, cur: it.cur, f, kind, auto: false, group: kind === 'exp' && it.group ? it.group : '',
+      month: typeof it.month === 'number' ? it.month : null, // bir oylik toifa bo'lsa, shu oy (0-11)
       plan: range12((j) => N(it.plan && it.plan[j]) * f),
       act: range12((j) => {
         const a = enteredOf(it.act, j);
@@ -85,7 +97,7 @@ export function compute(S, o = {}) {
   const incItems = S.income.map((it) => norm(it, 'inc'));
   const expItems = S.expense.map((it) => norm(it, 'exp'));
   const debtItem = {
-    id: 'debt', name: "Qarz to'lovlari", cur: 'UZS', f: 1, kind: 'debt', auto: true, group: '',
+    id: 'debt', name: "Qarz to'lovlari", cur: 'UZS', f: 1, kind: 'debt', auto: true, group: '', month: null,
     plan: debtPay.slice(),
     act: range12((j) => enteredOf(S.debtAct, j)),
   };
@@ -116,11 +128,14 @@ export function compute(S, o = {}) {
   const hasActExp = anyAct(allExp);
 
   // ---------------------------------------------------------------- jamg'arma
+  // Oy oxiridagi jamg'arma = oy boshidagi + oy qoldig'i + depozit foizi. Agar foydalanuvchi o'sha oy oxiridagi
+  // haqiqiy jamg'armani kiritgan bo'lsa (savAct), hisob shu summadan davom etadi.
   const dep = N(S.deposit) / 12;
   const savings = (net) => {
     let open = N(S.savingsStart);
-    return net.map((n) => {
-      const c = open + n + open * dep;
+    return net.map((n, j) => {
+      const a = enteredOf(S.savAct, j);
+      const c = a != null ? a : open + n + open * dep;
       open = c;
       return c;
     });
@@ -133,7 +148,7 @@ export function compute(S, o = {}) {
     const p = it.plan[m0];
     const a = it.act[m0];
     return {
-      id: it.id, name: it.name, cur: it.cur, auto: it.auto, kind: it.kind, group: it.group,
+      id: it.id, name: it.name, cur: it.cur, auto: it.auto, kind: it.kind, group: it.group, month: it.month,
       plan: p, act: a, eff: eff(it, m0, s), fromPlan: closed[m0] && a == null && p > 0,
       over: a != null && p > 0 ? a / p - 1 : null,
     };
@@ -175,7 +190,8 @@ export function compute(S, o = {}) {
   const scnNetF = sum(openIdx.map((j) => netS[j]));
   const ratio = baseNetF > 0 ? Math.max(0, scnNetF / baseNetF) : 1;
   const avgNetF = nF > 0 ? scnNetF / nF : sum(netS) / 12;
-  const avgPlanExp = sum(planExp) / 12;
+  // zaxira maqsadi uchun o'rtacha oylik xarajat: bir oylik xarajatlar (faqat bitta oyga xos) o'rtachaga kirmaydi
+  const avgPlanExp = sum(allExp.filter((it) => it.month == null).map((it) => sum(it.plan))) / 12;
 
   // ---------------------------------------------------------------- maqsadlar
   const goals = S.goals.map((g) => {

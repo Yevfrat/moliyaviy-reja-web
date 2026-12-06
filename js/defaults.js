@@ -9,6 +9,20 @@ export const LEDGER_STATUS = ['useful', 'useless'];
 export const LEDGER_KIND = ['daily', 'sudden'];
 export const LEDGER_MAX = 10000;
 
+// Yillar: ochiq (faol) yilning ma'lumoti holatning o'zida turadi (S.income, S.expense, S.loans ...), boshqa yillarniki
+// S.years['2026'] ichida. YEAR_KEYS - yilga xos maydonlar; qolganlari (kurs, chegaralar, senariylar, maqsadlar, varaq,
+// ko'rinish) hamma yil uchun umumiy. Yilni almashtirish ikki yilning maydonlarini o'rin almashtiradi (js/years.js).
+export const YEAR_KEYS = ['income', 'expense', 'savingsStart', 'closedThrough', 'debtAct', 'savAct', 'loans'];
+export const YEAR_MIN = 2000;
+export const YEAR_MAX = 2100;
+export const MAX_YEARS = 40;
+
+// Ro'yxat uzunligi chegaralari: normalize shundan ortig'ini qirqadi, shuning uchun ekranlar ham shuni tekshiradi.
+export const LIMITS = { income: 80, expense: 200, loans: 20, goals: 30 };
+
+/** Bir oylik toifa: faqat bitta oyga (item.month, 0-11) tegishli daromad yoki xarajat. Oddiy toifalarda month yo'q. */
+export const isOneOff = (it) => !!it && typeof it.month === 'number';
+
 let idCounter = 0;
 export function uid(prefix = 'n') {
   idCounter += 1;
@@ -65,11 +79,13 @@ export function blankState(now = new Date()) {
     income: DEFAULT_INCOME.map(([name, cur], i) => ({ id: 'd' + (i + 1), name, cur, plan: zeros(), act: nulls() })),
     expense: DEFAULT_EXPENSE.map(([name, group], i) => Object.assign({ id: 'x' + (i + 1), name }, group ? { group } : {}, { cur: 'UZS', plan: zeros(), act: nulls() })),
     debtAct: nulls(),
+    savAct: nulls(),
     loans: [],
     goals: [
       { id: 'g1', name: "Zaxira jamg'armasi", cur: 'UZS', target: null, deadline: toISO(year + 4, 12), current: 0, hissa: 0, reserve: true },
     ],
     ledger: [],
+    years: {},
     ui: { month, view: 'home', cur: 'UZS', scn: 0, theme: 'auto' },
   };
 }
@@ -102,6 +118,9 @@ function arr12(a, nullable) {
   return out;
 }
 
+/** Bir oylik toifaning oyi (0-11) yoki null: oddiy toifada bu maydon yo'q. */
+const monthOf = (v) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 11 ? v : null);
+
 /**
  * Eski "Kommunal to'lov" (bitta toifa) o'rniga Komunal guruhini qo'yadi: Suv, Gaz, Svet, Ahlat, Qo'riqchi.
  * Eski toifada summa bo'lsa, u o'chmaydi: "Boshqa kommunal" nomi bilan shu guruhda qoladi
@@ -125,6 +144,69 @@ function upgradeKomunal(list, takeId) {
   return out;
 }
 
+/** id berish daftari: bir ro'yxat ichida id lar takrorlanmasin (takrorlansa, yangisi beriladi). */
+function idBook() {
+  const used = new Set();
+  return (id, p) => {
+    id = strIn(id, 40);
+    if (!id || used.has(id)) id = uid(p);
+    used.add(id);
+    return id;
+  };
+}
+
+const cur = (c) => (c === 'USD' ? 'USD' : 'UZS');
+
+/** Bitta yilning ma'lumoti (YEAR_KEYS): r - xom ma'lumot, take - shu yil uchun id daftari. */
+function yearData(r, take) {
+  const item = (p) => (it) => {
+    const o = {
+      id: take(it && it.id, p),
+      name: strIn(it && it.name, 40, 'Nomsiz'),
+      cur: cur(it && it.cur),
+      plan: arr12(it && it.plan, false),
+      act: arr12(it && it.act, true),
+    };
+    const mo = monthOf(it && it.month);
+    if (mo != null) {
+      // bir oylik toifa: faqat shu oyning summasi saqlanadi, boshqa oylar bo'sh
+      o.plan = o.plan.map((v, j) => (j === mo ? v : 0));
+      o.act = o.act.map((v, j) => (j === mo ? v : null));
+      o.month = mo;
+    }
+    return o;
+  };
+  const mkInc = item('d');
+  const mkExp = item('x');
+  const expItem = (it) => {
+    const o = mkExp(it);
+    const g = strIn(it && it.group, 30);
+    if (g && o.month == null) o.group = g; // bir oylik toifa guruhga kirmaydi
+    return o;
+  };
+  return {
+    savingsStart: numIn(r.savingsStart, 0, 1e13, 0),
+    closedThrough: intIn(r.closedThrough, 0, 12, 0),
+    income: (Array.isArray(r.income) ? r.income : []).slice(0, LIMITS.income).map(mkInc),
+    expense: upgradeKomunal((Array.isArray(r.expense) ? r.expense : []).slice(0, LIMITS.expense).map(expItem), take),
+    debtAct: arr12(r.debtAct, true),
+    savAct: arr12(r.savAct, true),
+    loans: (Array.isArray(r.loans) ? r.loans : []).slice(0, LIMITS.loans).map((l) => {
+      const total = l && l.total != null ? numIn(l.total, 0, 1e13, 0) : 0;
+      return {
+        id: take(l && l.id, 'l'),
+        name: strIn(l && l.name, 40, 'Qarz'),
+        cur: cur(l && l.cur),
+        bal: numIn(l && l.bal, 0, 1e13, 0),
+        total: total > 0 ? total : null,
+        rate: numIn(l && l.rate, 0, 3, 0),
+        pay: numIn(l && l.pay, 0, 1e13, 0),
+        paid: arr12(l && l.paid, true),
+      };
+    }),
+  };
+}
+
 /** Tashqaridan kelgan (fayl yoki eski saqlash) ma'lumotini xavfsiz holatga keltiradi. */
 export function normalize(raw, now = new Date()) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
@@ -134,29 +216,7 @@ export function normalize(raw, now = new Date()) {
     throw new Error("Fayl noto'g'ri: daromad va xarajat ro'yxati yo'q");
   }
   const base = blankState(now);
-  const used = new Set();
-  const takeId = (id, p) => {
-    id = strIn(id, 40);
-    if (!id || used.has(id)) id = uid(p);
-    used.add(id);
-    return id;
-  };
-  const cur = (c) => (c === 'USD' ? 'USD' : 'UZS');
-  const item = (p) => (it) => ({
-    id: takeId(it && it.id, p),
-    name: strIn(it && it.name, 40, 'Nomsiz'),
-    cur: cur(it && it.cur),
-    plan: arr12(it && it.plan, false),
-    act: arr12(it && it.act, true),
-  });
-  const mkInc = item('d');
-  const mkExp = item('x');
-  const expItem = (it) => {
-    const o = mkExp(it);
-    const g = strIn(it && it.group, 30);
-    if (g) o.group = g;
-    return o;
-  };
+  const takeId = idBook(); // ochiq yil, maqsadlar va varaq yozuvlari uchun umumiy
   /** Xarajat varag'idagi bitta yozuv; sanasi yoki summasi noto'g'ri bo'lsa, tashlab yuboriladi. */
   const ledgerEntry = (e) => {
     if (!e || typeof e !== 'object') return null;
@@ -178,7 +238,7 @@ export function normalize(raw, now = new Date()) {
   const S = {
     v: 1,
     sample: !!raw.sample,
-    year: intIn(raw.year, 2000, 2100, base.year),
+    year: intIn(raw.year, YEAR_MIN, YEAR_MAX, base.year),
     rate: numIn(raw.rate, 1, 1e7, base.rate),
     rateDate: strIn(raw.rateDate, 10, base.rateDate),
     thr: {
@@ -188,24 +248,12 @@ export function normalize(raw, now = new Date()) {
     },
     reserveMonths: numIn(raw.reserveMonths, 0, 60, 6),
     deposit: numIn(raw.deposit, 0, 1, 0.15),
-    savingsStart: numIn(raw.savingsStart, 0, 1e13, 0),
-    closedThrough: intIn(raw.closedThrough, 0, 12, 0),
     scenarios: DEFAULT_SCENARIOS.map((d, i) => {
       const s = (raw.scenarios && raw.scenarios[i]) || {};
       return { name: strIn(s.name, 30, d.name) || d.name, si: numIn(s.si, -1, 5, d.si), se: numIn(s.se, -1, 5, d.se) };
     }),
-    income: raw.income.slice(0, 40).map(mkInc),
-    expense: upgradeKomunal(raw.expense.slice(0, 80).map(expItem), takeId),
-    debtAct: arr12(raw.debtAct, true),
-    loans: (Array.isArray(raw.loans) ? raw.loans : []).slice(0, 20).map((l) => ({
-      id: takeId(l && l.id, 'l'),
-      name: strIn(l && l.name, 40, 'Qarz'),
-      cur: cur(l && l.cur),
-      bal: numIn(l && l.bal, 0, 1e13, 0),
-      rate: numIn(l && l.rate, 0, 3, 0),
-      pay: numIn(l && l.pay, 0, 1e13, 0),
-    })),
-    goals: (Array.isArray(raw.goals) ? raw.goals : []).slice(0, 30).map((g) => {
+    ...yearData(raw, takeId),
+    goals: (Array.isArray(raw.goals) ? raw.goals : []).slice(0, LIMITS.goals).map((g) => {
       const reserve = !!(g && g.reserve);
       const dl = g && typeof g.deadline === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(g.deadline) ? g.deadline : null;
       return {
@@ -220,6 +268,7 @@ export function normalize(raw, now = new Date()) {
       };
     }),
     ledger: (Array.isArray(raw.ledger) ? raw.ledger : []).map(ledgerEntry).filter(Boolean).slice(-LEDGER_MAX),
+    years: {},
     ui: {
       month: intIn(raw.ui && raw.ui.month, 0, 11, base.ui.month),
       view: VIEWS.includes(raw.ui && raw.ui.view) ? raw.ui.view : 'home',
@@ -228,5 +277,15 @@ export function normalize(raw, now = new Date()) {
       theme: ['auto', 'light', 'dark'].includes(raw.ui && raw.ui.theme) ? raw.ui.theme : 'auto',
     },
   };
+
+  // boshqa yillar: har birining id daftari alohida (bir toifa ikki yilda bir xil id bilan turishi mumkin)
+  const ry = raw.years && typeof raw.years === 'object' && !Array.isArray(raw.years) ? raw.years : {};
+  Object.keys(ry).filter((k) => /^\d{4}$/.test(k)).sort().slice(0, MAX_YEARS).forEach((k) => {
+    const y = +k;
+    const r = ry[k];
+    if (y < YEAR_MIN || y > YEAR_MAX || y === S.year) return;
+    if (!r || typeof r !== 'object' || !Array.isArray(r.income) || !Array.isArray(r.expense)) return;
+    S.years[k] = yearData(r, idBook());
+  });
   return S;
 }

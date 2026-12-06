@@ -627,6 +627,63 @@ main.anim .fab { animation: pop .5s cubic-bezier(.2, 1.2, .3, 1) .3s both; }
 .mcell span { font-size: 11.5px; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
 .mcell .ic { width: 12px; height: 12px; }
 .mcell.on { border-color: var(--brand); background: var(--inc-s); }
+
+/* yil tanlash: sarlavhadagi tugma, yillar qatori, yangi yil oynasi */
+button.chip.year { border: 0; cursor: pointer; transition: background .2s, transform .12s; }
+button.chip.year:hover { background: var(--inc-s); }
+button.chip.year:active { transform: scale(.95); }
+button.chip.year:focus-visible { outline: 3px solid var(--inc); outline-offset: 1px; }
+.chip.year .ic { width: 14px; height: 14px; color: var(--muted); margin-right: -3px; }
+.ychips { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0 12px; }
+.ychip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 9px 17px; border-radius: 99px; border: 1.5px solid var(--line);
+  background: var(--card); color: var(--text); font-weight: 720; font-size: 15px;
+  transition: border-color .15s, background .15s, transform .12s, box-shadow .2s;
+}
+.ychip:hover { border-color: var(--brand); }
+.ychip:active { transform: scale(.96); }
+.ychip.on { background: linear-gradient(135deg, var(--brand), var(--brand2)); color: #fff; border-color: transparent; box-shadow: 0 8px 18px -8px rgba(76, 80, 220, .8); }
+.ychip.add { border-style: dashed; color: var(--brand); }
+.ychip .ic { width: 15px; height: 15px; }
+.today-btn { width: 100%; margin: 0 0 6px; }
+.ny-mode { margin: -4px 0 14px; }
+.ny-notes:empty { display: none; }
+.ny-list { list-style: none; margin: 4px 0 0; padding: 12px 14px; display: grid; gap: 7px; border-radius: 14px; background: var(--soft2); color: var(--muted); font-size: 13px; line-height: 1.45; }
+.ny-list li { position: relative; padding-left: 16px; }
+.ny-list li::before { content: ""; position: absolute; left: 2px; top: .55em; width: 6px; height: 6px; border-radius: 50%; background: var(--brand); opacity: .7; }
+.yr-row.on .nm { color: var(--brand); }
+.yr-row .icon-btn { color: var(--danger); }
+.yr-row .icon-btn:hover { background: var(--danger-s); }
+.tag.ok { background: var(--ok-s); color: var(--ok); }
+
+/* bir oylik yozuvlar (faqat bitta oyga xos): oddiy ro'yxatlardan ajralib turadi */
+.card.oneoff { border: 1.5px dashed var(--brand); background: linear-gradient(180deg, var(--inc-s) 0, var(--card) 130px); }
+.oo-btns { display: flex; flex-wrap: wrap; gap: 10px; margin: 2px 0 4px; }
+.oo-btns .btn { flex: 1 1 150px; }
+.oo-h { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 16px 2px 2px; color: var(--muted); font-size: 12.5px; font-weight: 720; letter-spacing: .04em; text-transform: uppercase; }
+.oo-h b { color: var(--text); font-size: 13.5px; letter-spacing: 0; text-transform: none; }
+.tag.one { background: var(--inc-s); color: var(--brand); margin-left: 0; margin-right: 6px; }
+
+/* qarzlar: oyma-oy to'lov katakchalari */
+.paygrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 14px 0 2px; }
+.pcell {
+  display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 7px 2px 8px; min-width: 0; border-radius: 12px;
+  border: 1.5px solid var(--line); background: var(--card); transition: border-color .15s, background .15s, transform .12s;
+}
+.pcell:hover { border-color: var(--brand); }
+.pcell:active { transform: scale(.95); }
+.pcell b { font-size: 11px; font-weight: 680; color: var(--muted); letter-spacing: .02em; }
+.pcell span { display: inline-flex; align-items: center; gap: 2px; font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+.pcell .ic { width: 11px; height: 11px; }
+.pcell.sched span { color: var(--muted); font-weight: 600; }
+.pcell.paid { border-color: var(--ok); background: var(--ok-s); }
+.pcell.paid span { color: var(--ok); }
+.pcell.skip { border-color: var(--warn); background: var(--warn-s); }
+.pcell.skip span { color: var(--warn); }
+.pcell.off { background: var(--soft2); }
+.pcell.off span { color: var(--muted); opacity: .6; font-weight: 600; }
+.pcell.cur { box-shadow: 0 0 0 2px var(--brand); }
+@media (min-width: 1000px) { .paygrid { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 .choice { display: grid; gap: 12px; margin: 6px 0 8px; }
 .choice-btn { display: flex; align-items: center; gap: 14px; text-align: left; padding: 16px; border-radius: 18px; border: 1.5px solid var(--line); background: var(--card); transition: border-color .15s, transform .12s; }
 .choice-btn:hover { border-color: var(--brand); }

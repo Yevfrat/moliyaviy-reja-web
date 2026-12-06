@@ -1,10 +1,11 @@
 // views/plan.js - Reja: daromad manbalari va xarajat toifalarining oylik rejasi
 import { esc, MONTHS_SHORT, money, parseNum, inputVal, pct } from '../format.js';
-import { uid } from '../defaults.js';
+import { uid, isOneOff } from '../defaults.js';
 import { blocks, groupNames } from '../group.js';
 import { icon, openSheet, fld, formVal, toast } from '../ui.js';
 import * as store from '../store.js';
 import { nk, unit, chip, card, head, emptyBox } from './shared.js';
+import { oneOffOverview } from './oneoff.js';
 
 const sum = (a) => a.reduce((t, x) => t + (+x || 0), 0);
 const same = (a) => a.every((x) => Math.abs((+x || 0) - (+a[0] || 0)) < 0.005);
@@ -28,8 +29,12 @@ function groupHead(S, b) {
 }
 
 export function render(R, S) {
-  const avgInc = sum(R.planInc) / 12;
-  const avgExp = sum(R.planExp) / 12;
+  // oylik o'rtacha faqat doimiy toifalardan (bir oylik yozuvlar alohida blokda va o'rtachaga kirmaydi)
+  const regInc = S.income.filter((it) => !isOneOff(it));
+  const regExp = S.expense.filter((it) => !isOneOff(it));
+  const avgOf = (items) => sum(items.map((it) => (sum(it.plan) / 12) * (it.cur === 'USD' ? R.rate : 1)));
+  const avgInc = avgOf(regInc);
+  const avgExp = avgOf(regExp) + sum(R.debtPay) / 12;
   const net = avgInc - avgExp;
   const rate = avgInc > 0 ? net / avgInc : 0;
   const summary = card('<div class="card-head"><div><h3>Oylik reja (o\'rtacha)</h3><p class="sub">' + S.year + '-yil · ' + esc(unit(R)) + ' hisobida</p></div>'
@@ -45,11 +50,11 @@ export function render(R, S) {
     : '';
 
   const inc = card(head('Daromad manbalari', '<button type="button" class="btn small" data-act="plan-add" data-kind="inc">' + icon('plus') + "Qo'shish</button>")
-    + (S.income.length ? '<div class="list">' + S.income.map((it) => itemRow(it, 'inc')).join('') + '</div>' : emptyBox("Daromad manbasini qo'shing: maosh, frilans...")), { cls: 'c-6', i: 1 });
+    + (regInc.length ? '<div class="list">' + regInc.map((it) => itemRow(it, 'inc')).join('') + '</div>' : emptyBox("Daromad manbasini qo'shing: maosh, frilans...")), { cls: 'c-6', i: 1 });
   const exp = card(head('Xarajat toifalari', '<button type="button" class="btn small" data-act="plan-add" data-kind="exp">' + icon('plus') + "Qo'shish</button>")
-    + '<div class="list">' + blocks(S.expense).map((b) => (b.group ? groupHead(S, b) + b.rows.map((it) => itemRow(it, 'exp', true)).join('') : itemRow(b.rows[0], 'exp'))).join('') + debtRow + '</div>'
-    + (S.expense.length ? '' : emptyBox("Xarajat toifasini qo'shing: oziq-ovqat, transport...")), { cls: 'c-6', i: 2 });
-  return '<div class="grid">' + summary + inc + exp + '</div>';
+    + '<div class="list">' + blocks(regExp).map((b) => (b.group ? groupHead(S, b) + b.rows.map((it) => itemRow(it, 'exp', true)).join('') : itemRow(b.rows[0], 'exp'))).join('') + debtRow + '</div>'
+    + (regExp.length ? '' : emptyBox("Xarajat toifasini qo'shing: oziq-ovqat, transport...")), { cls: 'c-6', i: 2 });
+  return '<div class="grid">' + summary + inc + exp + oneOffOverview(S, 3) + '</div>';
 }
 
 // ------------------------------------------------------------------ tahrirlash oynasi

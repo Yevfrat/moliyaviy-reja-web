@@ -6,6 +6,8 @@ import { ledgerSums, withLedger } from '../ledger.js';
 import { icon, openSheet, fld, formVal, toast, confirmSheet } from '../ui.js';
 import * as store from '../store.js';
 import { nk, unit, chip, card, head, pvaRow, emptyBox } from './shared.js';
+import { oneOffCard } from './oneoff.js';
+import { isOneOff } from '../defaults.js';
 
 const curUnit = (c) => (c === 'USD' ? '$' : "so'm");
 
@@ -50,9 +52,11 @@ export function render(R, S) {
     { cls: 'c-6', i });
   };
 
+  // bir oylik yozuvlar (faqat shu oyga xos) alohida blokda; oddiy ro'yxatlarda faqat doimiy toifalar
   return '<div class="grid">' + summary
-    + section('Daromad', R.rowsInc, 'inc', 1)
-    + section('Xarajat', R.rowsExp, 'exp', 2)
+    + oneOffCard(R, 1)
+    + section('Daromad', R.rowsInc.filter((r) => r.month == null), 'inc', 2)
+    + section('Xarajat', R.rowsExp.filter((r) => r.month == null), 'exp', 3)
     + '</div><div class="fab-gap" aria-hidden="true"></div>'
     + '<button type="button" class="fab" data-act="quick-add" aria-label="Tez qo\'shish">' + icon('plus') + '<span>Qo\'shish</span></button>';
 }
@@ -122,7 +126,7 @@ function openRow(kind, id) {
 
 // ------------------------------------------------------------------ tez qo'shish
 function optionsFor(S, kind) {
-  return (kind === 'inc' ? S.income : S.expense).map((x) => [x.id, x.group && kind === 'exp' ? x.group + ' · ' + x.name : x.name]);
+  return (kind === 'inc' ? S.income : S.expense).filter((x) => !isOneOff(x)).map((x) => [x.id, x.group && kind === 'exp' ? x.group + ' · ' + x.name : x.name]);
 }
 
 function openQuick(kind0) {
@@ -133,7 +137,7 @@ function openQuick(kind0) {
   const body = fld.seg('kind', [['exp', 'Xarajat'], ['inc', 'Daromad']], kind)
     + fld.select('id', toifaLabel(kind), opts.length ? opts : [['', "Avval Reja bo'limida qo'shing"]], opts.length ? opts[0][0] : '')
     + fld.money('amount', 'Summa', '', { unit: curUnit(unitOf(S, kind, opts.length ? opts[0][0] : '')), ph: '0' })
-    + '<p class="hint">Bu oyna oy bo\'yicha umumiy summa uchun. Kundalik xarajatlarni (chips, non, taksi...) Varaq bo\'limida yozing: ular toifaga o\'zi qo\'shiladi.</p>';
+    + '<p class="hint">Bu oyna doimiy toifalarga oylik umumiy summa qo\'shish uchun. Faqat shu oyga xos yangi yozuv uchun «Faqat ' + esc(MONTHS[R.m0]) + ' uchun» blokidagi tugmani bosing. Kundalik xarajatlarni (chips, non, taksi...) Varaq bo\'limida yozing.</p>';
   openSheet({
     title: "Tez qo'shish · " + MONTHS[R.m0],
     body,

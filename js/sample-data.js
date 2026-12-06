@@ -176,16 +176,28 @@ const SAMPLE = {
     }
   ],
   debtAct: [1500000, 1500000, 1500000, 1500000, 1500000, 1500000, null, null, null, null, null, null],
+  savAct: [null, null, null, null, null, null, null, null, null, null, null, null],
   loans: [
     {
       id: "l1",
       name: "Maishiy texnika krediti",
       cur: "UZS",
       bal: 9600000,
+      total: null,
       rate: 0.24,
-      pay: 1000000
+      pay: 1000000,
+      paid: [null, null, null, null, null, null, null, null, null, null, null, null]
     },
-    { id: "l2", name: "Ta'lim krediti", cur: "UZS", bal: 12000000, rate: 0.16, pay: 500000 }
+    {
+      id: "l2",
+      name: "Ta'lim krediti",
+      cur: "UZS",
+      bal: 12000000,
+      total: null,
+      rate: 0.16,
+      pay: 500000,
+      paid: [null, null, null, null, null, null, null, null, null, null, null, null]
+    }
   ],
   goals: [
     {
@@ -240,6 +252,7 @@ const SAMPLE = {
     }
   ],
   ledger: [],
+  years: {},
   ui: { month: 5, view: "home", cur: "UZS", scn: 0, theme: "auto" }
 };
 

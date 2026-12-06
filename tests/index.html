@@ -25,10 +25,11 @@
 <script type="module">
 import { compute, nper } from '../js/calc.js';
 import { sampleState } from '../js/sample-data.js';
-import { blankState, normalize, KOMUNAL, KOMUNAL_ITEMS, LEDGER_MAX } from '../js/defaults.js';
+import { blankState, normalize, KOMUNAL, KOMUNAL_ITEMS, LEDGER_MAX, YEAR_KEYS, MAX_YEARS } from '../js/defaults.js';
 import { num, money, compact, pct, parseNum, inputVal, addMonths, monthsText, parseTs, nowTs, joinTs, addDays, dayLabel, isoDay, tsDay, tsClock } from '../js/format.js';
 import { blocks, groupRow, collapse, groupNames } from '../js/group.js';
 import * as L from '../js/ledger.js';
+import * as Y from '../js/years.js';
 
 let total = 0;
 const failures = [];
@@ -120,7 +121,10 @@ async function main() {
         name: g.name, active: true, target: g.target, mdl: g.mdl, prog: g.prog, rem: g.rem, K: g.K, L: g.L,
         status: g.status, late: g.late, needed: g.needed, eta: g.eta ? [g.eta.y, g.eta.m0] : null, hissa: g.hissa,
       } : { name: g.name, active: false })),
-      loans: R.loans.map((L) => ({ name: L.name, bal: L.bal.map((x) => x * L.f), interest: L.interest, payoff0: L.payoff0, payoffNow: L.payoffNow })),
+      loans: R.loans.map((L) => ({
+        name: L.name, bal: L.bal.map((x) => x * L.f), interest: L.interest, payoff0: L.payoff0, payoffNow: L.payoffNow,
+        pay: L.pay, due: L.due, total: L.total,
+      })),
     };
     ['incS', 'expS', 'netS', 'incB', 'expB', 'netB', 'sav', 'savB', 'debtBal', 'debtPay'].forEach((k) => { got[k] = R[k]; });
     for (const k of Object.keys(e)) {
@@ -182,6 +186,11 @@ async function main() {
   komunalTests();
   ledgerTests();
   normalizeLedgerTests();
+  yearTests();
+  normalizeYearsTests();
+  oneOffTests();
+  loanPayTests();
+  savingsTests();
 
   render();
 }
@@ -352,7 +361,13 @@ function ledgerTests() {
   eq(G, 'byCategory: guruhli toifa to\'liq nom bilan, kattasi birinchi', L.byCategory(list, F).map((r) => [r.label, r.som]), [['Oziq-ovqat', 31500], ['Komunal · Gaz', 7000], ['Komunal · Suv', 5000]]);
   eq(G, 'recentNames: takrorlanmaydi (katta-kichik farqsiz), yangisi birinchi', L.recentNames(F), ['non', 'Gaz', 'Suv', 'Chips Cheers']);
   eq(G, 'lastByName: oxirgisi, katta-kichik farqsiz', [L.lastByName(F, 'NON').id, L.lastByName(F, 'chips cheers').id, L.lastByName(F, 'yo\'q'), L.lastByName(F, '  ')], ['X', 'B', null, null]);
-  eq(G, 'outsideYear', [L.outsideYear(F), L.outsideYear(S)], [0, 1]);
+  const oy = (st) => { const o = L.outsideYears(st); return [o.other, o.lost, o.lostYears]; };
+  eq(G, 'outsideYears: hamma yozuv ochiq yilda', oy(F), [0, 0, []]);
+  eq(G, 'outsideYears: namuna (reja yili boshqa)', [oy(S)[0], oy(S)[1], oy(S)[2].length], [0, 1, 1]);
+  const T = sampleState();
+  T.ledger = [E('a', 'x3', 1, '2027-01-05T10:00'), E('b', 'x3', 1, '2026-12-05T10:00'), E('c', 'x3', 1, '2025-02-01T10:00'), E('d', 'x3', 1, '2026-01-01T10:00')];
+  T.years = { 2026: Y.newYear(T, 2026, { mode: 'empty', now: new Date(2026, 11, 6) }) };
+  eq(G, 'outsideYears: boshqa reja yili va rejada yo\'q yil ajratiladi', oy(T), [2, 1, [2025]]);
   const catsF = L.catMap(F);
   eq(G, 'catLabel: toifa o\'chirilgan bo\'lsa saqlangan nom', [L.catLabel(catsF, E('q', 'x2', 1, '2027-01-01T00:00')), L.catLabel(catsF, E('q', 'yo\'q', 1, '2027-01-01T00:00', { catName: 'Eski' })), L.catLabel(catsF, E('q', 'yo\'q', 1, '2027-01-01T00:00'))],
     ['Komunal · Suv', 'Eski', 'Toifasiz']);
@@ -385,6 +400,241 @@ function normalizeLedgerTests() {
   eq(G, 'yozuvlar soni cheklanadi (eng yangilari qoladi)', [cut.length, cut[0].id, cut[cut.length - 1].id], [LEDGER_MAX, 'm5', 'm' + (LEDGER_MAX + 4)]);
   eq(G, 'ledger bilan normalize ikkinchi marta o\'zgarmaydi', normalize(normalize({ ...base, ledger: [good, E('e2', 'x4', 3.5, '2026-01-01T00:00', { cur: 'USD' })] }, now), now).ledger.length, 2);
   eq(G, 'ui.view: yangi "ledger" qabul qilinadi', normalize({ ...base, ui: { ...base.ui, view: 'ledger' } }, now).ui.view, 'ledger');
+}
+
+// ---------------------------------------------------------------- yillar (js/years.js)
+function yearTests() {
+  const G = 'Yillar';
+  const now = new Date(2026, 11, 6); // 2026-dekabr
+  const S0 = sampleState();
+  const s27 = J(Y.sliceOf(S0));
+  const r2 = (x) => Math.round(x * 100) / 100;
+
+  eq(G, 'bitta yil: ro\'yxat, hasYear, validYear', [Y.yearsOf(S0), Y.hasYear(S0, 2027), Y.hasYear(S0, 2026), Y.validYear(1999), Y.validYear(2027), Y.validYear(2027.5)],
+    [[2027], true, false, false, true, false]);
+  eq(G, 'taklif: bu yil yo\'q bo\'lsa bu yil, bor bo\'lsa keyingisi', [Y.suggestYear(S0, now), Y.suggestYear(S0, new Date(2027, 2, 1)), Y.suggestYear(S0, new Date(2030, 2, 1))], [2026, 2028, 2030]);
+  eq(G, 'o\'tib ketgan oylar soni', [Y.monthsPassed(2025, now), Y.monthsPassed(2026, now), Y.monthsPassed(2027, now), Y.monthsPassed(2026, new Date(2026, 0, 10))], [12, 11, 0, 0]);
+  eq(G, 'YEAR_KEYS ochiq yilning hamma maydonini qamraydi', YEAR_KEYS.every((k) => k in S0), true);
+
+  // 2027 dan keyin 2028 (nusxa bilan)
+  const R27 = compute(L.withLedger(S0), { month: 11, cur: 'UZS', scn: 0 });
+  const A = sampleState();
+  const ok = Y.addYear(A, 2028, { mode: 'copy', now });
+  eq(G, 'addYear: 2028 qo\'shildi va ochildi', [ok, A.year, Y.yearsOf(A)], [true, 2028, [2027, 2028]]);
+  eq(G, '2027 ma\'lumoti arxivda aynan o\'zgarmagan', J(A.years['2027']), s27);
+  eq(G, '2028: yil boshidagi jamg\'arma = 2027 oxiridagi jamg\'arma', A.savingsStart, r2(R27.sav[11]));
+  eq(G, '2027 oxirigacha to\'lanib bo\'lmaydigan qarz bor (sinov shartlari)', R27.loans.filter((Ln) => Ln.bal[11] > 0.005).length > 0 && R27.loans.some((Ln) => Ln.bal[11] <= 0.005), true);
+  eq(G, '2028: qarzlar 2027 oxiridagi qoldiq bilan ko\'chadi (tugaganlari tushmaydi), to\'lovlar bo\'sh', A.loans.map((l) => [l.id, l.bal, l.paid.every((v) => v === null)]),
+    R27.loans.filter((Ln) => Ln.bal[11] > 0.005).map((Ln) => [Ln.id, r2(Ln.bal[11]), true]));
+  eq(G, '2028 (nusxa): reja summalari ko\'chdi, haqiqiylari yo\'q', [J(A.income.map((x) => x.plan)), A.income.every((x) => x.act.every((v) => v === null)), A.expense.every((x) => x.act.every((v) => v === null))],
+    [J(S0.income.map((x) => x.plan)), true, true]);
+  eq(G, '2028: toifalar, guruhlar va id lar bir xil', [A.expense.map((x) => [x.id, x.name, x.group || '']), A.income.map((x) => [x.id, x.name, x.cur])],
+    [S0.expense.map((x) => [x.id, x.name, x.group || '']), S0.income.map((x) => [x.id, x.name, x.cur])]);
+  eq(G, '2028: yopilgan oy yo\'q, qarz va jamg\'arma tuzatmalari bo\'sh', [A.closedThrough, A.debtAct.every((v) => v === null), A.savAct.every((v) => v === null)], [0, true, true]);
+  A.income[0].plan[0] = 12345;
+  eq(G, 'yillar bir-biriga ta\'sir qilmaydi (2028 ni o\'zgartirish 2027 ga tegmaydi)', [A.years['2027'].income[0].plan[0], A.income[0].plan[0]], [S0.income[0].plan[0], 12345]);
+
+  // bo'sh rejim
+  const B = sampleState();
+  Y.addYear(B, 2028, { mode: 'empty', now });
+  eq(G, 'bo\'sh rejim: toifalar qoladi, summalar nol', [B.income.length, B.expense.length, B.income.every((x) => x.plan.every((v) => v === 0)), B.expense.every((x) => x.plan.every((v) => v === 0))], [5, 16, true, true]);
+  const Rb = compute(B, { month: 5, cur: 'UZS', scn: 0 });
+  eq(G, 'bo\'sh yil: daromad nol, qarzlar ko\'chgan', [Rb.incM, Rb.loans.length], [0, R27.loans.filter((Ln) => Ln.bal[11] > 0.005).length]);
+  eq(G, 'savingsStart qo\'lda berilsa, shu olinadi', (() => { const C = sampleState(); Y.addYear(C, 2028, { mode: 'empty', now, savingsStart: 5000000 }); return C.savingsStart; })(), 5000000);
+
+  // yilni almashtirish
+  const C = sampleState();
+  Y.addYear(C, 2028, { mode: 'copy', now });
+  Y.switchYear(C, 2027);
+  eq(G, 'switchYear: 2027 ga qaytganda ma\'lumot aynan o\'sha', J(Y.sliceOf(C)), s27);
+  eq(G, 'switchYear: yil va arxiv', [C.year, Object.keys(C.years)], [2027, ['2028']]);
+  eq(G, 'switchYear: yo\'q yil rad etiladi, holat o\'zgarmaydi', (() => { const j = J(C); return [Y.switchYear(C, 2030), J(C) === j]; })(), [false, true]);
+  eq(G, 'switchYear: o\'sha yilning o\'ziga o\'tish hech narsani o\'zgartirmaydi', (() => { const j = J(C); Y.switchYear(C, 2027); return J(C) === j; })(), true);
+  eq(G, 'switchYear: oldinga-orqaga ko\'p marta aylansa ham yo\'qolmaydi', (() => {
+    const D = sampleState();
+    Y.addYear(D, 2028, { mode: 'copy', now });
+    const j28 = J(Y.sliceOf(D));
+    for (let i = 0; i < 5; i += 1) { Y.switchYear(D, 2027); Y.switchYear(D, 2028); }
+    return [J(Y.sliceOf(D)) === j28, J(D.years['2027']) === s27, Object.keys(D.years)];
+  })(), [true, true, ['2027']]);
+
+  // yil qo'shishdagi tekshiruvlar
+  eq(G, 'addYear: band yoki noto\'g\'ri yil rad etiladi', [Y.addYear(sampleState(), 2027), Y.addYear(sampleState(), 1999), Y.addYear(sampleState(), 2101), Y.addYear(sampleState(), 2027.5)], [false, false, false, false]);
+  const H = sampleState();
+  Y.addYear(H, 2029, { mode: 'empty', now });
+  eq(G, 'oraliq yil bo\'lsa (2028 yo\'q): jamg\'arma va qarz ko\'chmaydi, toifalar ko\'chadi', [H.savingsStart, H.loans.length, H.expense.length], [0, 0, 16]);
+  const P = sampleState();
+  Y.addYear(P, 2026, { mode: 'empty', now });
+  eq(G, '2026 (2025 yo\'q): jamg\'arma 0, qarz yo\'q, o\'tgan 11 oy yopilgan', [P.savingsStart, P.loans.length, P.closedThrough, P.year, Y.yearsOf(P)], [0, 0, 11, 2026, [2026, 2027]]);
+  eq(G, 'taklif: ikki yil (2026, 2027) bo\'lsa 2028', Y.suggestYear(P, now), 2028);
+
+  // to'lab bo'lingan qarz yangi yilga o'tmaydi; bir oylik toifalar ko'chmaydi
+  const Q = sampleState();
+  Q.loans = [
+    { id: 'a', name: 'Tez tugaydi', cur: 'UZS', bal: 1000000, total: null, rate: 0, pay: 500000, paid: new Array(12).fill(null) },
+    { id: 'b', name: 'Davom etadi', cur: 'UZS', bal: 6000000, total: 9000000, rate: 0, pay: 100000, paid: new Array(12).fill(null) },
+  ];
+  Q.expense.push({ id: 'x90', name: 'Bir oylik', cur: 'UZS', plan: [0, 0, 0, 0, 0, 500, 0, 0, 0, 0, 0, 0], act: new Array(12).fill(null), month: 5 });
+  Y.addYear(Q, 2028, { mode: 'copy', now });
+  eq(G, 'qarz: tugagani o\'tmaydi, davom etayotgani qoldiq bilan o\'tadi (umumiy summa saqlanadi)', Q.loans.map((l) => [l.id, l.bal, l.total]), [['b', 4800000, 9000000]]);
+  eq(G, 'bir oylik toifa yangi yilga ko\'chmaydi', Q.expense.some((x) => x.id === 'x90'), false);
+
+  // eng yaqin yildan olinadi: 2027 va 2029 bor, 2028 qo'shilsa 2027 dan (oldingi yildan)
+  const T = sampleState();
+  Y.addYear(T, 2029, { mode: 'empty', now });
+  T.income[0].name = 'Faqat 2029 da';
+  Y.addYear(T, 2028, { mode: 'empty', now });
+  eq(G, 'manba: oldingi yil bo\'lsa shu (2027), 2029 dagi nom ko\'chmaydi', [T.income[0].name, Y.yearsOf(T)], [S0.income[0].name, [2027, 2028, 2029]]);
+
+  // ko'p yillik holat saqlash/yuklashdan o'tadi
+  const D = sampleState();
+  Y.addYear(D, 2026, { mode: 'copy', now });
+  Y.addYear(D, 2028, { mode: 'empty', now });
+  eq(G, 'normalize(ko\'p yillik) o\'zgarmaydi', normalize(JSON.parse(J(D))), D);
+
+  // ikki yil: raqamlar alohida
+  const R = compute(Y.viewOf(P, 2027), { month: 5, cur: 'UZS', scn: 0 });
+  eq(G, 'arxivdagi 2027 hisobi o\'zgarmagan (Iyun daromadi), 2026 bo\'sh', [Math.round(R.incM), compute(P, { month: 5, cur: 'UZS', scn: 0 }).incM], [11875205, 0]);
+  eq(G, 'viewOf: yo\'q yil uchun null, ochiq yil uchun holatning o\'zi', [Y.viewOf(P, 1999), Y.viewOf(P, 2026) === P, Y.dataOf(P, 2027) === P.years['2027']], [null, true, true]);
+
+  // varaq yozuvlari yilga qarab
+  const F = sampleState();
+  F.ledger = [E('a', 'x3', 50000, '2026-12-06T10:00'), E('b', 'x3', 7000, '2027-07-05T09:10')];
+  Y.addYear(F, 2026, { mode: 'empty', now });
+  eq(G, 'varaq: 2026 ochiqda faqat 2026 yozuvi hisobga olinadi', [L.ledgerSums(F).get('x3')[11], L.ledgerSums(F).get('x3')[6]], [50000, 0]);
+  eq(G, 'varaq: yozuvlar soni yil bo\'yicha', [Y.ledgerCount(F, 2026), Y.ledgerCount(F, 2027), Y.ledgerCount(F, 2030)], [1, 1, 0]);
+  Y.switchYear(F, 2027);
+  eq(G, 'varaq: 2027 ga qaytganda 2027 yozuvi hisobga olinadi', [L.ledgerSums(F).get('x3')[6], L.ledgerSums(F).get('x3')[11]], [7000, 0]);
+
+  // o'chirish
+  const G2 = sampleState();
+  Y.addYear(G2, 2026, { mode: 'empty', now });
+  eq(G, 'removeYear: ochiq yil o\'chmaydi', [Y.removeYear(G2, 2026), Y.yearsOf(G2)], [false, [2026, 2027]]);
+  eq(G, 'removeYear: boshqa yil o\'chadi', [Y.removeYear(G2, 2027), Y.yearsOf(G2), G2.years], [true, [2026], {}]);
+  eq(G, 'removeYear: mavjud bo\'lmagan yil', Y.removeYear(G2, 1999), false);
+}
+
+// ---------------------------------------------------------------- yillarni tekshirish (normalize)
+function normalizeYearsTests() {
+  const G = 'Yillar tekshiruvi';
+  const now = new Date(2026, 5, 15);
+  const base = blankState(now);
+  const sl = (o = {}) => ({
+    income: [{ id: 'd1', name: 'M', cur: 'UZS', plan: new Array(12).fill(5), act: nulls12() }],
+    expense: [{ id: 'x1', name: 'U', cur: 'UZS', plan: zeros12(), act: nulls12() }],
+    savingsStart: 7, closedThrough: 3, debtAct: nulls12(), savAct: nulls12(), loans: [], ...o,
+  });
+  const mk = (years, extra = {}) => normalize({ ...base, year: 2027, ...extra, years }, now).years;
+
+  const ok = mk({ 2026: sl() });
+  eq(G, 'to\'g\'ri yil saqlanadi, id lar ochiq yildagi bilan bir xil bo\'lishi mumkin', [Object.keys(ok), ok['2026'].income[0].id, ok['2026'].expense[0].id, ok['2026'].savingsStart, ok['2026'].closedThrough], [['2026'], 'd1', 'x1', 7, 3]);
+  eq(G, 'ochiq yilning id lari ham saqlanadi (arxiv ularga tegmaydi)', normalize({ ...base, year: 2027, years: { 2026: sl() } }, now).income[0].id, 'd1');
+  eq(G, 'noto\'g\'ri kalitlar tashlanadi (matn, 2 xonali, 1999, 2101, ochiq yil)', Object.keys(mk({ abc: sl(), 26: sl(), 1999: sl(), 2101: sl(), 2027: sl(), 2026: sl() })), ['2026']);
+  eq(G, 'massiv yo\'q yoki noto\'g\'ri bo\'lsa yil tashlanadi', Object.keys(mk({ 2026: { ...sl(), income: 5 }, 2025: { ...sl(), expense: null }, 2024: null, 2023: 'x', 2022: sl() })), ['2022']);
+  eq(G, 'years noto\'g\'ri turda bo\'lsa bo\'sh', [mk(undefined), mk([1, 2]), mk('x'), mk(null)], [{}, {}, {}, {}]);
+  const w = mk({ 2026: sl({ savingsStart: -50, closedThrough: 99, loans: undefined, savAct: undefined, debtAct: 'x' }) })['2026'];
+  eq(G, 'qiymatlar chegaralanadi, yo\'q maydonlar standart', [w.savingsStart, w.closedThrough, w.loans, w.savAct.length, w.savAct.every((v) => v === null), w.debtAct.every((v) => v === null)], [0, 12, [], 12, true, true]);
+  const dup = mk({ 2026: sl({ income: [sl().income[0], sl().income[0]] }) })['2026'];
+  eq(G, 'bir yil ichida takroriy id yangilanadi', [dup.income.length, new Set(dup.income.map((x) => x.id)).size, dup.income[0].id], [2, 2, 'd1']);
+  const many = {};
+  for (let y = 2000; y < 2000 + MAX_YEARS + 5; y += 1) many[y] = sl();
+  eq(G, 'yillar soni cheklanadi', Object.keys(mk(many, { year: 2090 })).length, MAX_YEARS);
+  const mo = mk({ 2026: sl({ expense: [{ id: 'x1', name: 'Bir oylik', cur: 'UZS', plan: new Array(12).fill(9), act: new Array(12).fill(3), month: 4 }] }) })['2026'].expense[0];
+  eq(G, 'arxivdagi bir oylik toifa ham tozalanadi', [mo.month, mo.plan.filter((v) => v).length, mo.act.filter((v) => v != null).length], [4, 1, 1]);
+  eq(G, 'normalize ikkinchi marta o\'zgarmaydi', (() => { const n = normalize({ ...base, year: 2027, years: { 2026: sl(), 2025: sl() } }, now); return J(normalize(n, now)) === J(n); })(), true);
+}
+
+// ---------------------------------------------------------------- bir oylik toifalar
+function oneOffTests() {
+  const G = 'Bir oylik toifalar';
+  const now = new Date(2026, 5, 15);
+  const base = blankState(now);
+  const mk = (item) => normalize({ ...base, expense: [item] }, now).expense[0];
+  const full = new Array(12).fill(100);
+  const fullAct = new Array(12).fill(50);
+  const a = mk({ id: 'x1', name: "Sug'urta", cur: 'UZS', plan: full, act: fullAct, month: 3, group: 'Komunal' });
+  eq(G, 'faqat o\'z oyining summasi qoladi, guruh tushadi', [a.month, a.plan, a.act, 'group' in a],
+    [3, full.map((_, j) => (j === 3 ? 100 : 0)), fullAct.map((_, j) => (j === 3 ? 50 : null)), false]);
+  eq(G, 'noto\'g\'ri oy: oddiy toifa bo\'lib qoladi', [-1, 12, 3.5, '3', null, 'x'].map((m) => 'month' in mk({ id: 'x1', name: 'T', cur: 'UZS', plan: full, act: [], month: m })), new Array(6).fill(false));
+  eq(G, 'oy 0 (Yanvar) ham to\'g\'ri', mk({ id: 'x1', name: 'T', cur: 'UZS', plan: full, act: [], month: 0 }).month, 0);
+  eq(G, 'normalize takroran o\'zgarmaydi', J(normalize(normalize({ ...base, expense: [a] }, now), now).expense[0]), J(a));
+  const inc = normalize({ ...base, income: [{ id: 'd1', name: 'To\'y sovg\'asi', cur: 'USD', plan: zeros12(), act: new Array(12).fill(40), month: 8 }] }, now).income[0];
+  eq(G, 'daromad ham bir oylik bo\'la oladi', [inc.month, inc.act.filter((v) => v != null), inc.act[8]], [8, [40], 40]);
+
+  // varaq: faqat o'z oyidagi yozuv
+  const S = blankState(now);
+  S.year = 2026;
+  S.expense.push({ id: 'x90', name: 'Bir oylik', cur: 'UZS', plan: zeros12(), act: nulls12(), month: 5 });
+  S.ledger = [E('a', 'x90', 1000, '2026-06-10T10:00'), E('b', 'x90', 2000, '2026-07-10T10:00')];
+  eq(G, 'varaq: faqat o\'z oyidagi (iyun) yozuvni oladi', L.ledgerSums(S).get('x90'), [0, 0, 0, 0, 0, 1000, 0, 0, 0, 0, 0, 0]);
+
+  // calc: qator oy maydonini beradi; hisob oddiy toifa kabi
+  const T = blankState(now);
+  T.expense.push({ id: 'x90', name: 'Bir oylik', cur: 'UZS', plan: [0, 0, 0, 0, 0, 700000, 0, 0, 0, 0, 0, 0], act: [null, null, null, null, null, 900000, null, null, null, null, null, null], month: 5 });
+  const R5 = compute(T, { month: 5, cur: 'UZS', scn: 0 });
+  const R4 = compute(T, { month: 4, cur: 'UZS', scn: 0 });
+  const row = R5.rowsExp.find((r) => r.id === 'x90');
+  eq(G, 'calc: qatorda oy maydoni (bir oylik 5, oddiy va qarz null)', [row.month, R5.rowsExp.find((r) => r.id === 'x1').month, R5.rowsExp.find((r) => r.id === 'debt').month], [5, null, null]);
+  eq(G, 'calc: iyunda xarajat 900 000 (haqiqiy > reja), may oyida 0', [Math.round(R5.expM), Math.round(R4.expM)], [900000, 0]);
+  eq(G, 'calc: ogohlantirish faqat o\'z oyida (iyunda oshib ketdi, mayda yo\'q)', [R5.alerts.some((x) => x.code === 'over:x90'), R4.alerts.some((x) => x.code === 'over:x90')], [true, false]);
+}
+
+// ---------------------------------------------------------------- qarz to'lovlari (haqiqiy)
+function loanPayTests() {
+  const G = 'Qarz to\'lovlari';
+  const now = new Date(2026, 5, 15);
+  const mkS = (loan, rate) => {
+    const S = blankState(now);
+    S.year = 2026;
+    if (rate) S.rate = rate;
+    S.loans = [loan];
+    return S;
+  };
+  const loan = (o = {}) => ({ id: 'l1', name: 'T', cur: 'UZS', bal: 1200000, total: null, rate: 0, pay: 100000, paid: nulls12(), ...o });
+  const run = (o) => compute(mkS(loan(o)), { month: 0, cur: 'UZS', scn: 0 }).loans[0];
+  const L0 = run();
+  eq(G, 'to\'lov kiritilmasa: jadval (foizsiz, 12 x 100 000), qoldiq 0', [L0.pay, L0.bal[11], L0.due, L0.entered.every((v) => v === null)], [new Array(12).fill(100000), 0, new Array(12).fill(100000), true]);
+  const L1 = run({ paid: [100000, 300000, 0, null, null, null, null, null, null, null, null, null] });
+  eq(G, 'kiritilgan to\'lov jadvalni almashtiradi (ko\'p, nol); kiritilmagan oy jadval bo\'yicha', [L1.pay.slice(0, 4), L1.bal.slice(0, 4)], [[100000, 300000, 0, 100000], [1100000, 800000, 800000, 700000]]);
+  eq(G, 'due: jadvaldagi to\'lov o\'zgarmaydi, entered: kiritilgani', [L1.due.slice(0, 4), L1.entered.slice(0, 4)], [[100000, 100000, 100000, 100000], [100000, 300000, 0, null]]);
+  eq(G, 'jadvaldagi bilan bir xil summa kiritilsa natija aynan o\'zgarmaydi', J(run({ paid: new Array(12).fill(100000) }).bal), J(L0.bal));
+  eq(G, 'qarzdan ko\'p to\'lansa faqat qarz hisobga olinadi, keyingi oylarda to\'lov 0', (() => {
+    const Lx = run({ paid: [5000000, ...new Array(11).fill(null)] });
+    return [Lx.pay[0], Lx.bal[0], Lx.pay[1], Lx.pay[11], Lx.due[1]];
+  })(), [1200000, 0, 0, 0, 0]);
+  eq(G, 'foizli qarz: to\'lov foizdan kam bo\'lsa qoldiq o\'sadi', Math.round(run({ rate: 0.12, bal: 1000000, pay: 50000, paid: [5000, ...new Array(11).fill(null)] }).bal[0]), 1005000);
+  eq(G, 'umumiy summa (narxi): max(umumiy, yil boshidagi qoldiq)', [run({ total: 5000000 }).total, run({ total: 100 }).total, run({ total: null }).total], [5000000, 1200000, 1200000]);
+  eq(G, 'yillik foiz summasi kiritilgan to\'lovlar bilan hisoblanadi', Math.round(run({ rate: 0.12, bal: 1000000, pay: 100000, paid: [100000, 100000, 0, 0, ...new Array(8).fill(null)] }).interest) > 0, true);
+  const Rd = compute(mkS(loan({ paid: [300000, ...nulls12().slice(1)] })), { month: 0, cur: 'UZS', scn: 0 });
+  eq(G, 'xarajatdagi qarz qatori kiritilgan to\'lovni hisobga oladi', [Rd.debtPay[0], Rd.debtPay[1], Rd.rowsExp.find((r) => r.id === 'debt').plan, Math.round(Rd.expM)], [300000, 100000, 300000, 300000]);
+  const Ru = compute(mkS(loan({ cur: 'USD', bal: 1000, pay: 100, paid: [250, ...nulls12().slice(1)] }), 12000), { month: 0, cur: 'UZS', scn: 0 });
+  eq(G, 'dollar qarz: kiritilgan to\'lov qarz valyutasida, so\'mga kursda o\'tadi', [Ru.loans[0].pay[0], Ru.debtPay[0], Ru.debtPay[1], Ru.loans[0].bal[0]], [250, 3000000, 1200000, 750]);
+  const n = normalize({ ...blankState(now), loans: [
+    { id: 'l1', name: 'T', cur: 'UZS', bal: 5, rate: 0.1, pay: 1, total: 0 },
+    { id: 'l2', name: 'U', cur: 'UZS', bal: 5, rate: 0, pay: 1, total: 7, paid: [1, 'x', -3, null, 2] },
+    { id: 'l3', name: 'V', cur: 'UZS', bal: 5, rate: 0, pay: 1, total: 'abc', paid: 'x' }] }, now).loans;
+  eq(G, 'normalize: total bo\'sh/0/noto\'g\'ri bo\'lsa null; paid doim 12 ta', [n[0].total, n[1].total, n[2].total, n.map((x) => x.paid.length)], [null, 7, null, [12, 12, 12]]);
+  eq(G, 'normalize: paid: noto\'g\'ri null, manfiy 0', n[1].paid.slice(0, 5), [1, null, 0, null, 2]);
+  eq(G, 'normalize: paid yo\'q bo\'lsa hammasi null', n[0].paid.every((v) => v === null), true);
+}
+
+// ---------------------------------------------------------------- jamg'arma (haqiqiy summa kiritish)
+function savingsTests() {
+  const G = "Jamg'arma tuzatmasi";
+  const S = sampleState();
+  const sel = { month: 5, cur: 'UZS', scn: 0 };
+  const R0 = compute(S, sel);
+  const dep = S.deposit / 12;
+  S.savAct[2] = 80000000;
+  const R1 = compute(S, sel);
+  eq(G, 'kiritilgan oyda jamg\'arma aynan shu summa', R1.sav[2], 80000000);
+  eq(G, 'oldingi oylar o\'zgarmaydi', R1.sav.slice(0, 2), R0.sav.slice(0, 2));
+  eq(G, 'keyingi oy kiritilgan summadan davom etadi', R1.sav[3], 80000000 + R1.netS[3] + 80000000 * dep);
+  eq(G, 'asosiy rejada ham (savB)', R1.savB[2], 80000000);
+  eq(G, 'yil oxiri ko\'rsatkichi o\'zgardi', R1.kpi.savEnd !== R0.kpi.savEnd, true);
+  S.savAct[11] = 1;
+  eq(G, 'dekabrda kiritilsa yil oxiri shu summa', [compute(S, sel).kpi.savEnd, compute(S, { ...sel, scn: 2 }).kpi.savEnd], [1, 1]);
+  eq(G, 'normalize: savAct 12 ta, noto\'g\'ri qiymat null', normalize({ ...blankState(new Date(2026, 5, 15)), savAct: [5, 'x', null, -1] }, new Date(2026, 5, 15)).savAct, [5, null, null, 0, null, null, null, null, null, null, null, null]);
 }
 
 function render() {

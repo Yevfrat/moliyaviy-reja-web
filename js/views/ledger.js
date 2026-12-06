@@ -1,12 +1,13 @@
 // views/ledger.js - Xarajat varag'i: kunlik va kutilmagan xarajatlar (nomi, summasi, turi, status; sana va vaqt avtomatik)
 import { esc, money, parseNum, inputVal, nowTs, joinTs, tsDay, tsClock, parseTs, dayLabel } from '../format.js';
-import { uid, LEDGER_MAX } from '../defaults.js';
+import { uid, LEDGER_MAX, isOneOff } from '../defaults.js';
 import { blocks } from '../group.js';
 import { icon, openSheet, fld, formVal, toast } from '../ui.js';
 import * as store from '../store.js';
 import {
-  STATUS, KIND, PERIODS, catMap, catLabel, filterLedger, byDay, totals, byCategory, recentNames, lastByName, outsideYear, somOf,
+  STATUS, KIND, PERIODS, catMap, catLabel, filterLedger, byDay, totals, byCategory, recentNames, lastByName, outsideYears, somOf,
 } from '../ledger.js';
+import { hasYear } from '../years.js';
 import { nk, unit, chip, card, head, emptyBox } from './shared.js';
 
 const PAGE = 80;                                  // bir safar ko'rsatiladigan yozuvlar soni
@@ -42,7 +43,7 @@ function entryRow(R, cats, e) {
 /** Filtr uchun toifalar: guruhlar uchun "Komunal (hammasi)" varianti ham bor. */
 function catFilterOptions(S) {
   const opts = [['', 'Hamma toifalar']];
-  blocks(S.expense).forEach((b) => {
+  blocks(S.expense.filter((x) => !isOneOff(x))).forEach((b) => { // bir oylik toifalar varaqda tanlanmaydi
     if (!b.group) {
       opts.push([b.rows[0].id, b.rows[0].name]);
       return;
@@ -67,10 +68,11 @@ export function render(R, S) {
     + '<div><span class="lbl">Shu oy</span><b class="exp-c">' + esc(nk(R, tMonth.som)) + '</b><span class="sub">' + tMonth.n + ' ta yozuv</span></div></div>'
     + (tMonth.som > 0 ? usefulBar(R, tMonth) : '<p class="hint">Bu oyda hali yozuv yo\'q.</p>'), { cls: 'c-12', i: 0 });
 
-  const out = outsideYear(S);
-  const note = out
-    ? '<p class="note">' + icon('info') + '<span>' + out + ' ta yozuv reja yiliga (' + S.year + ') kirmaydi: ular faqat varaqda ko\'rinadi, Oy va Bosh sahifaga qo\'shilmaydi. Reja yilini Sozlamalarda o\'zgartirish mumkin.</span></p>'
-    : '';
+  const out = outsideYears(S);
+  const bits = [];
+  if (out.other) bits.push(out.other + " ta yozuv boshqa yilga tegishli: ular o'sha yilni ochganingizda (yuqoridagi yil tugmasi) hisobga olinadi.");
+  if (out.lost) bits.push(out.lost + ' ta yozuv' + (out.lostYears.length ? ' (' + out.lostYears.join(', ') + '-yil)' : '') + " rejada yo'q yilga tegishli: ular faqat varaqda ko'rinadi. Hisobga olish uchun o'sha yilni qo'shing.");
+  const note = bits.length ? '<p class="note">' + icon('info') + '<span>' + esc(bits.join(' ')) + '</span></p>' : '';
 
   if (!S.ledger.length) {
     const empty = card(head('Yozuvlar')
@@ -132,7 +134,8 @@ function openEntry(id) {
   const S = store.get();
   const e = id ? S.ledger.find((x) => x.id === id) : null;
   const isNew = !e;
-  if (isNew && !S.expense.length) {
+  const exp = S.expense.filter((x) => !isOneOff(x)); // bir oylik toifalar varaqda tanlanmaydi
+  if (isNew && !exp.length) {
     toast("Avval Reja bo'limida xarajat toifasini qo'shing", { kind: 'warn' });
     location.hash = '#/reja';
     return;
@@ -141,7 +144,6 @@ function openEntry(id) {
     toast('Varaq to\'ldi (' + LEDGER_MAX + ' ta yozuv). Zaxira nusxa olib, eski yozuvlarni o\'chiring.', { kind: 'warn', ms: 6000 });
     return;
   }
-  const exp = S.expense;
   const ts0 = e ? e.ts : nowTs(new Date());
   const known = e && exp.some((x) => x.id === e.cat);
   // yangi yozuvda boshlang'ich toifa: shu seansdagi oxirgisi, bo'lmasa oxirgi yozuvniki, bo'lmasa "Oziq-ovqat", bo'lmasa birinchisi
@@ -177,7 +179,7 @@ function openEntry(id) {
     const prev = lastByName(store.get(), nameInput.value);
     if (!prev) return;
     nameInput.value = prev.name; // katta-kichik harf farqi bo'lsa, oldingi yozilishi saqlanadi (nomlar bir xil chiqadi)
-    const catOk = store.get().expense.some((x) => x.id === prev.cat);
+    const catOk = exp.some((x) => x.id === prev.cat);
     if (catOk && !manual.has('cat')) {
       root.querySelector('#f-cat').value = prev.cat;
       root.querySelector('.inp .u').textContent = curUnit(curOf(prev.cat));
@@ -196,9 +198,14 @@ function openEntry(id) {
   const yearHint = (root) => {
     const p = parseTs(joinTs(root.querySelector('[name="day"]').value, root.querySelector('[name="clock"]').value) || ts0);
     const el = root.querySelector('.yr');
-    const out = p && p.y !== S.year;
-    el.hidden = !out;
-    el.textContent = out ? 'Bu sana reja yiliga (' + S.year + ') kirmaydi: yozuv faqat varaqda ko\'rinadi, Oy va Bosh sahifaga qo\'shilmaydi. Reja yilini Sozlamalarda o\'zgartirish mumkin.' : '';
+    let text = '';
+    if (p && p.y !== S.year) {
+      text = hasYear(S, p.y)
+        ? p.y + "-yil boshqa yil: yozuv o'sha yilni ochganingizda hisobga olinadi (hozir " + S.year + '-yil ochiq).'
+        : p.y + "-yil rejada yo'q: yozuv faqat varaqda ko'rinadi. Hisobga olish uchun yilni qo'shing.";
+    }
+    el.hidden = !text;
+    el.textContent = text;
   };
 
   openSheet({
@@ -237,7 +244,7 @@ function openEntry(id) {
       const amount = parseNum(formVal(fd, 'amount'));
       if (amount == null || !(amount > 0)) return api.error('Summani kiriting (0 dan katta).', 'amount');
       if (amount > 1e12) return api.error('Summa juda katta.', 'amount');
-      const item = store.get().expense.find((x) => x.id === formVal(fd, 'cat'));
+      const item = exp.find((x) => x.id === formVal(fd, 'cat'));
       if (!item) return api.error('Turini (toifani) tanlang.', 'cat');
       let ts;
       if (isNew && !touched) ts = nowTs(new Date()); // avtomatik: saqlagan payt

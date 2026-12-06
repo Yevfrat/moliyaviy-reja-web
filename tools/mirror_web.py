@@ -104,13 +104,18 @@ def model(S, month, cur, scn_i):
     for L in S["loans"]:
         r = L["rate"] / 12.0
         prev = L["bal"]
-        pays, bals = [], []
+        paid = L.get("paid") or [None] * 12  # kiritilgan haqiqiy to'lovlar (bo'sh = jadval bo'yicha)
+        pays, bals, dues = [], [], []
         for j in range(12):
+            owed = prev * (1 + r)  # qoldiq + shu oyning foizi
             if prev <= 0:
                 p = 0.0
+                due = 0.0
             else:
-                p = min(L["pay"], prev * (1 + r))
-            b = max(0.0, prev * (1 + r) - p)
+                due = min(L["pay"], owed)
+                p = min(paid[j] if paid[j] is not None else L["pay"], owed)  # to'langani qarzdan oshmaydi
+            b = max(0.0, owed - p)
+            dues.append(due)
             pays.append(p)
             bals.append(b)
             prev = b
@@ -119,7 +124,8 @@ def model(S, month, cur, scn_i):
             pay_tot[j] += pays[j] * f
             bal_tot[j] += bals[j] * f
         loan_out.append(dict(name=L["name"], bal=[x * f for x in bals], interest=sum(pays) - (L["bal"] - bals[11]),
-                             payoff0=nper(L["bal"], r, L["pay"]), payoffNow=nper(bals[month], r, L["pay"])))
+                             payoff0=nper(L["bal"], r, L["pay"]), payoffNow=nper(bals[month], r, L["pay"]),
+                             pay=pays, due=dues, total=max(L.get("total") or 0.0, L["bal"])))
 
     # --- bitta qatorning oydagi hisobga olinadigan qiymati (so'mda)
     def value(plan_u, act_u, j, pct):
@@ -166,10 +172,15 @@ def model(S, month, cur, scn_i):
     net_s = [inc_s[j] - exp_s[j] for j in range(12)]
     net_b = [inc_b[j] - exp_b[j] for j in range(12)]
 
+    sav_act = S.get("savAct") or [None] * 12  # oy oxiridagi haqiqiy jamg'arma (kiritilgan bo'lsa, hisob undan davom etadi)
+
     def grow(net):
         out, op = [], num_or0(S["savingsStart"])
         for j in range(12):
-            op = op + net[j] + op * S["deposit"] / 12.0
+            if sav_act[j] is not None:
+                op = sav_act[j]
+            else:
+                op = op + net[j] + op * S["deposit"] / 12.0
             out.append(op)
         return out
 
@@ -214,7 +225,8 @@ def model(S, month, cur, scn_i):
     scn_f = sum(net_s[j] for j in open_months)
     ratio = max(0.0, scn_f / base_f) if base_f > 0 else 1.0
     avg_net_f = scn_f / len(open_months) if open_months else sum(net_s) / 12.0
-    avg_plan_exp = sum(plan_exp) / 12.0
+    # zaxira maqsadi uchun o'rtacha oylik xarajat: bir oylik xarajatlar (item["month"]) o'rtachaga kirmaydi, qarz to'lovi kiradi
+    avg_plan_exp = (sum(plan_of(it, j) for it in S["expense"] if it.get("month") is None for j in range(12)) + sum(pay_tot)) / 12.0
 
     # --- maqsadlar
     goals = []
@@ -315,6 +327,20 @@ def variants(sample):
             dict(id="l2", name="Dollar krediti", cur="USD", bal=2000, rate=0.12, pay=150),
             dict(id="l3", name="Yetmaydigan", cur="UZS", bal=10000000, rate=0.36, pay=100000),
             dict(id="l4", name="Katta", cur="UZS", bal=80000000, rate=0.22, pay=2500000)])]),
+        # haqiqiy qarz to'lovlari: to'liq, kam, nol va qarzdan ko'p to'lov; umumiy summa (narxi) ham kiritilgan
+        ("qarz-tolovlari", [("loans.0.paid.0", 1000000), ("loans.0.paid.1", 400000), ("loans.0.paid.2", 0), ("loans.0.paid.3", 25000000),
+                            ("loans.1.paid.0", 500000), ("loans.1.paid.4", 100000), ("loans.0.total", 15000000), ("loans.1.total", 20000000)]),
+        ("qarz-tez-yopiladi", [("loans", [
+            dict(id="l1", name="Tez yopiladi", cur="UZS", bal=3000000, total=10000000, rate=0.24, pay=500000, paid=[500000, 3500000, 700000] + [None] * 9),
+            dict(id="l2", name="Dollar", cur="USD", bal=2000, total=None, rate=0.12, pay=150, paid=[None, 300, None, 0] + [None] * 7 + [100]),
+            dict(id="l3", name="Boshqa tomondan", cur="UZS", bal=0, total=5000000, rate=0.2, pay=300000, paid=[None] * 12)])]),
+        # oy oxiridagi haqiqiy jamg'arma: keyingi oylar hisobi shundan davom etadi
+        ("jamgarma-haqiqiy", [("savingsStart", 45000000), ("savAct.2", 80000000), ("savAct.8", 50000000), ("savAct.11", 120000000)]),
+        # bir oylik toifalar oddiy toifa kabi hisoblanadi (faqat bitta oyda summasi bor)
+        ("bir-oylik", [("expense", sample["expense"] + [dict(id="x90", name="Bir oylik xarajat", cur="UZS", plan=[0] * 5 + [700000] + [0] * 6,
+                                                            act=[None] * 5 + [900000] + [None] * 6, month=5)]),
+                       ("income", sample["income"] + [dict(id="d90", name="Bir oylik daromad", cur="USD", plan=[0] * 7 + [100] + [0] * 4,
+                                                          act=[None] * 12, month=7)])]),
         ("maqsad-turlari", [("goals", [
             dict(id="g1", name="Zaxira", cur="UZS", target=None, deadline="2028-06-30", current=90000000, hissa=600000, reserve=True),
             dict(id="g2", name="Bajarilgan", cur="USD", target=1000, deadline="2027-09-30", current=1500, hissa=50, reserve=False),

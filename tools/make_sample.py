@@ -8,6 +8,7 @@ Ishlatish (loyiha papkasidan):  py -I tools/make_sample.py
    shuning uchun Excel bilan solishtirilgan hamma raqam (iyun xarajati 8 440 000 va h.k.) o'zgarmaydi.
 2) tests/sample-state.json ni yozadi (tools/mirror_web.py shundan o'qiydi).
 3) js/sample-data.js ni undan yaratadi (tests/index.html ikkalasi bir xilligini tekshiradi).
+4) 1.3 maydonlarini qo'shadi: savAct, years, qarzlarda total va paid (bo'sh; namuna raqamlari o'zgarmaydi).
 Skript qayta ishga tushirilsa, hech narsa o'zgarmaydi.
 """
 import json
@@ -79,6 +80,36 @@ def ensure_ledger(state):
     return True
 
 
+def ensure_v13(state):
+    """1.3 maydonlari: `savAct` (oy oxiridagi haqiqiy jamg'arma), `years` (boshqa yillar) va qarzda
+    `total` (umumiy summa, bo'sh) hamda `paid` (oylik haqiqiy to'lovlar, bo'sh). Namuna raqamlari o'zgarmaydi."""
+    has = set(state)
+    changed = False
+    if not {"savAct", "years"} <= has:
+        items = list(state.items())
+        state.clear()
+        for k, v in items:
+            if k == "ui" and "years" not in has:
+                state["years"] = {}
+            state[k] = v
+            if k == "debtAct" and "savAct" not in has:
+                state["savAct"] = [None] * 12
+        changed = True
+    for i, loan in enumerate(state["loans"]):
+        if "total" in loan and "paid" in loan:
+            continue
+        new = {}
+        for k, v in loan.items():
+            new[k] = v
+            if k == "bal" and "total" not in loan:
+                new["total"] = None
+            if k == "pay" and "paid" not in loan:
+                new["paid"] = [None] * 12
+        state["loans"][i] = new
+        changed = True
+    return changed
+
+
 # ------------------------------------------------------------------ js/sample-data.js
 def scalar(v):
     return json.dumps(v, ensure_ascii=False)
@@ -127,7 +158,8 @@ def main():
         state = json.load(fh)
     a = split_komunal(state)
     b = ensure_ledger(state)
-    changed = a or b
+    c = ensure_v13(state)
+    changed = a or b or c
     if changed:
         with open(SRC, "w", encoding="utf-8", newline="\n") as fh:
             json.dump(state, fh, ensure_ascii=False, indent=1)

@@ -154,6 +154,7 @@ export function initSheet() {
     if (res !== false) closeSheet();
   });
   dlg.addEventListener('close', () => {
+    if (dlg.open) return; // bir oyna yopilib, darrov yangisi ochilgan bo'lsa (close hodisasi kechikib keladi), yangisiga tegmaymiz
     const c = cur;
     cur = null;
     dlg.innerHTML = '';

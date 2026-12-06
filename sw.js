@@ -6,7 +6,7 @@
  *
  * Fayl ro'yxati o'zgarsa yoki katta yangilanish bo'lsa, VERSION ni oshiring.
  */
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const CACHE = 'moliyaviy-reja-' + VERSION;
 
 const SHELL = [
@@ -25,17 +25,21 @@ const SHELL = [
   'js/sample-data.js',
   'js/store.js',
   'js/ui.js',
+  'js/years.js',
   'js/views/shared.js',
   'js/views/home.js',
   'js/views/month.js',
+  'js/views/oneoff.js',
   'js/views/ledger.js',
   'js/views/plan.js',
   'js/views/goals.js',
   'js/views/debts.js',
   'js/views/settings.js',
+  'js/views/year.js',
   'icons/icon.svg',
   'icons/icon-192.png',
   'icons/icon-512.png',
+  'icons/icon-maskable-512.png',
   'icons/apple-touch-icon.png',
 ];
 
