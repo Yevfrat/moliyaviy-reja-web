@@ -4,9 +4,10 @@ import { blankState, normalize } from '../defaults.js';
 import { sampleState } from '../sample-data.js';
 import { icon, confirmSheet, toast } from '../ui.js';
 import * as store from '../store.js';
+import * as native from '../native.js';
 import { card, head } from './shared.js';
 
-export const APP_VERSION = '1.0';
+export const APP_VERSION = '1.2';
 export const REPO_URL = 'https://github.com/Yevfrat/moliyaviy-reja-web';
 
 function sf(label, path, v, kind, o = {}) {
@@ -45,23 +46,28 @@ export function render(R, S) {
   const look = card(head("Ko'rinish") + themeSeg, { cls: 'c-6', i: 3 });
 
   const data = card(head("Ma'lumotlar")
-    + '<p class="note">' + icon('shield') + "Hamma ma'lumot faqat shu qurilmadagi brauzerda saqlanadi va hech qayerga yuborilmaydi."
+    + '<p class="note">' + icon('shield') + (native.isNative
+      ? "Hamma ma'lumot faqat shu telefonda saqlanadi va hech qayerga yuborilmaydi. Ilovaning internetga chiqish ruxsati ham yo'q."
+      : "Hamma ma'lumot faqat shu qurilmadagi brauzerda saqlanadi va hech qayerga yuborilmaydi.")
     + (store.isMemoryOnly() ? ' <b class="neg">Diqqat: bu brauzerda saqlash o\'chirilgan, sahifani yopsangiz ma\'lumot yo\'qoladi.</b>' : '') + '</p>'
     + '<div class="btn-col">'
-    + '<button type="button" class="btn" data-act="export">' + icon('download') + 'Zaxira nusxa yuklab olish (JSON)</button>'
+    + '<button type="button" class="btn" data-act="export">' + icon('download') + (native.isNative ? 'Zaxira nusxani saqlash (JSON)' : 'Zaxira nusxa yuklab olish (JSON)') + '</button>'
     + '<button type="button" class="btn ghost" data-act="import">' + icon('upload') + 'Zaxira nusxadan tiklash</button>'
     + '<button type="button" class="btn ghost" data-act="load-sample">' + icon('sparkle') + "Namuna ma'lumotlarni yuklash</button>"
     + '<button type="button" class="btn ghost-danger" data-act="clear-all">' + icon('trash') + 'Hammasini tozalash</button></div>'
-    + '<p class="hint">Brauzer ma\'lumotlari tozalansa, ilova ma\'lumotlari ham o\'chadi. Shuning uchun ba\'zan zaxira nusxa oling.</p>', { cls: 'c-6', i: 4 });
+    + (native.isNative
+      ? '<p class="hint">Ilova o\'chirilsa yoki uning ma\'lumotlari tozalansa, hamma narsa o\'chadi. Shuning uchun ba\'zan zaxira nusxa olib, Telegram yoki Google Drive\'ga saqlab qo\'ying.</p>'
+      : '<p class="hint">Brauzer ma\'lumotlari tozalansa, ilova ma\'lumotlari ham o\'chadi. Shuning uchun ba\'zan zaxira nusxa oling.</p>'), { cls: 'c-6', i: 4 });
 
-  const excel = card(head('Excel fayllar', '', 'Xuddi shu reja Excel ko\'rinishida')
+  // Excel fayllar faqat veb-versiyada (telefon ilovasida kerak emas)
+  const excel = native.isNative ? '' : card(head('Excel fayllar', '', 'Xuddi shu reja Excel ko\'rinishida')
     + '<div class="btn-col"><a class="btn ghost" href="excel/Moliyaviy_reja_2027_namuna.xlsx" download>' + icon('file') + "Namunali Excel (2027)</a>"
     + '<a class="btn ghost" href="excel/Moliyaviy_reja_2027_bosh.xlsx" download>' + icon('file') + "Bo'sh Excel shablon</a></div>", { cls: 'c-6', i: 5 });
 
   const about = card(head('Ilova haqida')
-    + '<p class="note">' + icon('info') + 'Moliyaviy reja · versiya ' + APP_VERSION + '. Oilaviy byudjet: daromad, xarajat, jamg\'arma, maqsadlar va qarzlar.</p>'
-    + '<p class="hint">Telefonda "Bosh ekranga qo\'shish" orqali ilova kabi o\'rnatish mumkin. Internetsiz ham ochiladi.</p>'
-    + '<p class="hint"><a href="' + REPO_URL + '" target="_blank" rel="noopener">Manba kodi (GitHub)</a></p>', { cls: 'c-6', i: 6 });
+    + '<p class="note">' + icon('info') + 'Moliyaviy reja · versiya ' + APP_VERSION + (native.isNative ? ' (Android ilova)' : '') + '. Oilaviy byudjet: daromad, xarajat, jamg\'arma, maqsadlar va qarzlar.</p>'
+    + (native.isNative ? '' : '<p class="hint">Telefonda "Bosh ekranga qo\'shish" orqali ilova kabi o\'rnatish mumkin. Internetsiz ham ochiladi.</p>')
+    + '<p class="hint"><a href="' + REPO_URL + '" target="_blank" rel="noopener">' + (native.isNative ? 'Manba kodi va yangi versiyalar (GitHub)' : 'Manba kodi (GitHub)') + '</a></p>', { cls: 'c-6', i: 6 });
 
   return '<div class="grid">' + general + limits + scn + look + data + excel + about + '</div>';
 }
@@ -99,6 +105,11 @@ export function applyField(el) {
 
 function download() {
   const S = store.get();
+  if (native.isNative) {
+    // Android ilovasida fayl tizimning "Saqlash" oynasi orqali saqlanadi; natija native.init ichidagi onSaved orqali xabar qilinadi
+    native.saveFile('moliyaviy-reja-' + S.year + '.json', 'application/json', store.exportJSON());
+    return;
+  }
   const blob = new Blob([store.exportJSON()], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);

@@ -25,8 +25,10 @@
 <script type="module">
 import { compute, nper } from '../js/calc.js';
 import { sampleState } from '../js/sample-data.js';
-import { blankState, normalize } from '../js/defaults.js';
-import { num, money, compact, pct, parseNum, inputVal, addMonths, monthsText } from '../js/format.js';
+import { blankState, normalize, KOMUNAL, KOMUNAL_ITEMS, LEDGER_MAX } from '../js/defaults.js';
+import { num, money, compact, pct, parseNum, inputVal, addMonths, monthsText, parseTs, nowTs, joinTs, addDays, dayLabel, isoDay, tsDay, tsClock } from '../js/format.js';
+import { blocks, groupRow, collapse, groupNames } from '../js/group.js';
+import * as L from '../js/ledger.js';
 
 let total = 0;
 const failures = [];
@@ -177,7 +179,212 @@ async function main() {
     check('Bo\'sh shablon', 'NaN yo\'q', bad.length === 0, bad.join(', '));
   }
 
+  komunalTests();
+  ledgerTests();
+  normalizeLedgerTests();
+
   render();
+}
+
+// ---------------------------------------------------------------- yordamchilar (varaq testlari uchun)
+const zeros12 = () => new Array(12).fill(0);
+const nulls12 = () => new Array(12).fill(null);
+const E = (id, cat, amount, ts, o = {}) => ({
+  id, name: o.name || 'T' + id, amount, cur: o.cur || 'UZS', cat, catName: o.catName || '', status: o.status || 'useful', kind: o.kind || 'daily', ts,
+});
+const J = (x) => JSON.stringify(x);
+
+// ---------------------------------------------------------------- Komunal guruhi
+function komunalTests() {
+  const G = 'Komunal guruhi';
+  // bo'sh shablon
+  const bl = blankState(new Date(2026, 11, 6));
+  const kids = bl.expense.filter((x) => x.group === KOMUNAL);
+  eq(G, 'bo\'sh shablon: guruh a\'zolari', kids.map((x) => x.name), ['Suv', 'Gaz', 'Svet (elektr)', 'Ahlat', "Qo'riqchi"]);
+  eq(G, 'bo\'sh shablon: eski "Kommunal to\'lov" yo\'q', bl.expense.some((x) => /kommunal/i.test(x.name)), false);
+  eq(G, 'bo\'sh shablon: 16 ta toifa, id lar takrorlanmaydi', [bl.expense.length, new Set(bl.expense.map((x) => x.id)).size], [16, 16]);
+  eq(G, 'bo\'sh shablon: guruhsiz toifada group maydoni yo\'q', bl.expense.filter((x) => !x.group).every((x) => !('group' in x)), true);
+
+  // namuna: guruh yig'indisi eski bitta "Kommunal to'lov" bilan aynan teng
+  const S = sampleState();
+  const k = S.expense.filter((x) => x.group === KOMUNAL);
+  eq(G, 'namuna: guruh a\'zolari', k.map((x) => x.name), ['Suv', 'Gaz', 'Svet (elektr)', 'Ahlat', "Qo'riqchi"]);
+  const oldPlan = [650000, 600000, 500000, 400000, 350000, 350000, 400000, 400000, 350000, 400000, 550000, 650000];
+  const oldAct = [680000, 650000, 480000, 400000, 340000, 360000];
+  eq(G, 'namuna: reja yig\'indisi eskisiga teng', oldPlan.map((_, j) => k.reduce((a, x) => a + x.plan[j], 0)), oldPlan);
+  eq(G, 'namuna: haqiqiy yig\'indi eskisiga teng', oldAct.map((_, j) => k.reduce((a, x) => a + x.act[j], 0)), oldAct);
+  eq(G, 'namuna: iyuldan keyin haqiqiy summa kiritilmagan', k.every((x) => x.act.slice(6).every((v) => v === null)), true);
+
+  // diagramma: guruh bitta bo'lak (yanvar: Komunal 680 000 — eng katta 6 ta ichida)
+  const R0 = compute(sampleState(), { month: 0, cur: 'UZS', scn: 0 });
+  const dk = R0.donut.find((d) => d.name === 'Komunal');
+  eq(G, 'diagramma: Komunal bitta bo\'lak, qiymati 680 000', dk && Math.round(dk.value), 680000);
+  eq(G, 'diagramma: a\'zolar alohida bo\'lak emas', R0.donut.some((d) => KOMUNAL_ITEMS.includes(d.name)), false);
+  eq(G, 'qatorlar guruhni saqlaydi', R0.rowsExp.filter((r) => r.group === KOMUNAL).length, 5);
+  eq(G, 'qarz qatori guruhsiz', R0.rowsExp.find((r) => r.id === 'debt').group, '');
+
+  // blocks / groupRow / collapse
+  const items = [{ id: 'a', name: 'A' }, { id: 'k1', name: 'K1', group: 'K' }, { id: 'b', name: 'B' }, { id: 'k2', name: 'K2', group: 'K' }, { id: 'c', name: 'C', group: 'Q' }];
+  eq(G, 'blocks: guruh birinchi a\'zosi o\'rnida', blocks(items).map((b) => [b.group, b.rows.map((r) => r.id)]), [['', ['a']], ['K', ['k1', 'k2']], ['', ['b']], ['Q', ['c']]]);
+  eq(G, 'groupNames', groupNames(items), ['K', 'Q']);
+  const rows = [
+    { id: 'k1', name: 'K1', group: 'K', plan: 100, act: 120, eff: 120 },
+    { id: 'k2', name: 'K2', group: 'K', plan: 50, act: null, eff: 50 },
+  ];
+  const gr = groupRow('K', rows, false);
+  eq(G, 'groupRow: yig\'indilar', [gr.plan, gr.act, gr.eff, gr.fromPlan, gr.isGroup, gr.count, Math.round(gr.over * 1000)], [150, 120, 170, false, true, 2, -200]);
+  eq(G, 'groupRow: hech biri kiritilmagan bo\'lsa act=null, yopiq oyda reja bo\'yicha', (() => {
+    const g = groupRow('K', [{ plan: 10, act: null, eff: 10 }, { plan: 5, act: null, eff: 5 }], true);
+    return [g.act, g.fromPlan, g.over];
+  })(), [null, true, null]);
+  eq(G, 'collapse: guruhlar bitta qator', collapse([{ id: 'a', group: '', plan: 1, act: null, eff: 1 }, ...rows], false).map((r) => r.id), ['a', 'g:K']);
+
+  // eski ma'lumotni ko'chirish (normalize)
+  const now = new Date(2026, 5, 15);
+  const old = (name, withValues) => {
+    const o = blankState(now);
+    o.expense = [
+      { id: 'x1', name: 'Uy-joy (ijara)', cur: 'UZS', plan: zeros12(), act: nulls12() },
+      { id: 'x2', name, cur: 'UZS', plan: withValues ? new Array(12).fill(600000) : zeros12(), act: withValues ? [610000, ...new Array(11).fill(null)] : nulls12() },
+      { id: 'x3', name: 'Oziq-ovqat', cur: 'UZS', plan: zeros12(), act: nulls12() },
+    ];
+    return o;
+  };
+  const n1 = normalize(old("Kommunal to'lov", false), now);
+  eq(G, 'ko\'chirish: bo\'sh eski toifa 5 ta qismga almashadi', n1.expense.map((x) => [x.name, x.group || '']),
+    [['Uy-joy (ijara)', ''], ['Suv', 'Komunal'], ['Gaz', 'Komunal'], ['Svet (elektr)', 'Komunal'], ['Ahlat', 'Komunal'], ["Qo'riqchi", 'Komunal'], ['Oziq-ovqat', '']]);
+  eq(G, 'ko\'chirish: id lar takrorlanmaydi, boshqa toifalarniki saqlanadi', [new Set(n1.expense.map((x) => x.id)).size, n1.expense[0].id, n1.expense[6].id], [7, 'x1', 'x3']);
+  const n2 = normalize(old("Kommunal to'lov", true), now);
+  const keep = n2.expense.find((x) => x.name === 'Boshqa kommunal');
+  eq(G, 'ko\'chirish: summali eski toifa yo\'qolmaydi ("Boshqa kommunal")', [n2.expense.length, keep && keep.id, keep && keep.group, keep && keep.plan[0], keep && keep.act[0]], [8, 'x2', 'Komunal', 600000, 610000]);
+  eq(G, 'ko\'chirish: yangi qismlar nol bilan boshlanadi', n2.expense.filter((x) => x.group === 'Komunal' && x.id !== 'x2').every((x) => x.plan.every((v) => v === 0) && x.act.every((v) => v === null)), true);
+  eq(G, 'ko\'chirish takrorlanganda o\'zgarmaydi', normalize(n2, now), n2);
+  eq(G, 'ko\'chirish: "Kommunal" va tipografik apostrof', [normalize(old('Kommunal', false), now).expense.length, normalize(old('Kommunal to’lov', false), now).expense.length, normalize(old('komunal TO\'LOV', false), now).expense.length], [7, 7, 7]);
+  eq(G, 'ko\'chirish: boshqa nom tegilmaydi', normalize(old('Kommunal xizmatlar', false), now).expense.length, 3);
+  const grouped = old("Kommunal to'lov", true);
+  grouped.expense[1].group = 'Komunal';
+  eq(G, 'ko\'chirish: guruh allaqachon bor bo\'lsa tegilmaydi', normalize(grouped, now).expense.map((x) => x.name), ['Uy-joy (ijara)', "Kommunal to'lov", 'Oziq-ovqat']);
+  // guruh nomi tozalanadi
+  const g30 = old('Test', false);
+  g30.expense[0].group = '  ' + 'G'.repeat(40) + '  ';
+  eq(G, 'guruh nomi 30 belgigacha qirqiladi', normalize(g30, now).expense[0].group, 'G'.repeat(30));
+}
+
+// ---------------------------------------------------------------- xarajat varag'i
+function ledgerTests() {
+  const G = 'Xarajat varag\'i';
+
+  // sana va vaqt
+  eq(G, 'parseTs to\'g\'ri', parseTs('2026-12-06T14:32'), { y: 2026, m: 12, d: 6, hh: 14, mm: 32 });
+  eq(G, 'parseTs noto\'g\'ri', ['2026-13-06T14:32', '2026-02-30T10:00', '2026-12-06 14:32', '2026-12-06T24:00', '2026-12-06T10:60', '', null, 5, '2026-12-06'].map(parseTs), new Array(9).fill(null));
+  eq(G, 'parseTs: kabisa yili', [parseTs('2028-02-29T00:00') !== null, parseTs('2027-02-29T00:00')], [true, null]);
+  eq(G, 'nowTs / isoDay', [nowTs(new Date(2026, 11, 6, 9, 5)), isoDay(new Date(2026, 0, 2, 23, 59))], ['2026-12-06T09:05', '2026-01-02']);
+  eq(G, 'joinTs', [joinTs('2026-12-06', '14:32'), joinTs('2026-12-06', '14:32:10'), joinTs('', '14:32'), joinTs('2026-12-06', ''), joinTs('2026-02-30', '10:00')], ['2026-12-06T14:32', '2026-12-06T14:32', null, null, null]);
+  eq(G, 'tsDay / tsClock', [tsDay('2026-12-06T14:32'), tsClock('2026-12-06T14:32')], ['2026-12-06', '14:32']);
+  eq(G, 'addDays', [addDays('2026-12-06', -6), addDays('2026-12-31', 1), addDays('2028-03-01', -1), addDays('2027-07-21', -6)], ['2026-11-30', '2027-01-01', '2028-02-29', '2027-07-15']);
+  const now0 = new Date(2026, 11, 6, 12, 0); // 6-dekabr 2026 (yakshanba)
+  eq(G, 'dayLabel', [dayLabel('2026-12-06', now0), dayLabel('2026-12-05', now0), dayLabel('2026-12-04', now0), dayLabel('2026-12-07', now0), dayLabel('2025-03-02', now0)],
+    ['Bugun · 6-dekabr', 'Kecha · 5-dekabr', 'Juma · 4-dekabr', 'Ertaga · 7-dekabr', 'Yakshanba · 2-mart 2025']);
+
+  // withLedger: yig'indilar, yil filtri, toifa topilmasa o'tkazib yuboriladi
+  const S = sampleState();
+  S.ledger = [
+    E('a', 'x3', 12000, '2027-07-05T09:10'), E('b', 'x3', 8000, '2027-07-20T18:00'), E('c', 'x3', 5000, '2027-08-01T00:00'),
+    E('d', 'x3', 999, '2026-12-31T23:59'), E('e', 'zzz', 777, '2027-07-05T10:00'), E('f', 'x3', 100000, '2027-06-30T23:59'),
+  ];
+  const before = J(S);
+  const sums = L.ledgerSums(S);
+  eq(G, 'ledgerSums: faqat reja yili va mavjud toifa', [sums.size, sums.get('x3')], [1, [0, 0, 0, 0, 0, 100000, 20000, 5000, 0, 0, 0, 0]]);
+  const W = L.withLedger(S);
+  const x3 = W.expense.find((x) => x.id === 'x3');
+  eq(G, 'withLedger: qo\'lda kiritilgan + varaq (iyun 2 300 000 + 100 000)', x3.act, [2120000, 2200000, 2280000, 2180000, 2240000, 2400000, 20000, 5000, null, null, null, null]);
+  eq(G, 'withLedger: boshqa toifalar o\'zgarmaydi', W.expense.filter((x) => x.id !== 'x3').every((x, i) => x === S.expense.find((y) => y.id === x.id)), true);
+  eq(G, 'withLedger: asl holat o\'zgarmaydi', J(S), before);
+  const S0 = sampleState();
+  eq(G, 'withLedger: varaq bo\'sh bo\'lsa, aynan o\'sha obyekt', L.withLedger(S0) === S0, true);
+
+  // calc bilan birga: iyul (ochiq oy)
+  const S2 = sampleState();
+  S2.ledger = [E('a', 'x3', 12000, '2027-07-05T09:10'), E('b', 'x3', 8000, '2027-07-20T18:00'), E('c', 'x3', 2500000, '2027-07-21T10:00')];
+  const R1 = compute(S2, { month: 6, cur: 'UZS', scn: 0 });
+  const R2 = compute(L.withLedger(S2), { month: 6, cur: 'UZS', scn: 0 });
+  const food = R2.rowsExp.find((r) => r.id === 'x3');
+  eq(G, 'calc: ochiq oyda toifa haqiqiy summasi', [food.act, food.eff, food.plan], [2520000, 2520000, 2000000]);
+  eq(G, 'calc: oy xarajati faqat shu toifa hisobiga oshadi', Math.round(R2.expM - R1.expM), 520000);
+  const R3 = compute(L.withLedger(S2), { month: 5, cur: 'UZS', scn: 0 });
+  eq(G, 'calc: boshqa oylar o\'zgarmaydi (iyun)', Math.round(R3.expM), 8440000);
+
+  // valyutalar: dollar toifasi, so'm yozuv va aksincha
+  const U = blankState(new Date(2026, 5, 15));
+  U.rate = 12000;
+  const tr = U.expense.find((x) => x.name === 'Transport');
+  const food2 = U.expense.find((x) => x.name === 'Oziq-ovqat');
+  tr.cur = 'USD';
+  U.ledger = [
+    E('u1', tr.id, 120000, '2026-03-10T10:00', { cur: 'UZS' }), E('u2', tr.id, 5, '2026-03-11T10:00', { cur: 'USD' }),
+    E('u3', food2.id, 2, '2026-03-12T10:00', { cur: 'USD' }),
+  ];
+  const us = L.ledgerSums(U);
+  eq(G, 'valyuta: dollar toifasiga so\'m va dollar yozuvlar', us.get(tr.id)[2], 15);
+  eq(G, 'valyuta: so\'m toifasiga dollar yozuv', us.get(food2.id)[2], 24000);
+  eq(G, 'somOf / amountIn', [L.somOf(E('x', 'c', 3, '2026-01-01T00:00', { cur: 'USD' }), 12000), L.somOf(E('x', 'c', 3, '2026-01-01T00:00'), 12000), L.amountIn(E('x', 'c', 24000, '2026-01-01T00:00'), 'USD', 12000)], [36000, 3, 2]);
+
+  // filtr, saralash, kunlar bo'yicha guruhlash
+  const F = sampleState();
+  F.ledger = [
+    E('A', 'x3', 10000, '2027-07-21T08:00', { name: 'Non', status: 'useful', kind: 'daily' }),
+    E('B', 'x3', 20000, '2027-07-20T22:30', { name: 'Chips Cheers', status: 'useless', kind: 'sudden' }),
+    E('C', 'x2', 5000, '2027-07-14T10:00', { name: 'Suv', status: 'useful', kind: 'daily' }),
+    E('D', 'x13', 7000, '2027-06-30T23:59', { name: 'Gaz', status: 'useless', kind: 'daily' }),
+    E('X', 'x3', 1500, '2027-07-21T08:00', { name: 'non', status: 'useful', kind: 'daily' }), // A bilan bir xil vaqt, keyin qo'shilgan
+  ];
+  const now1 = new Date(2027, 6, 21, 12, 0);
+  const ids = (f) => L.filterLedger(F, f, now1).map((e) => e.id);
+  eq(G, 'tartib: yangisi birinchi, vaqti bir xil bo\'lsa keyin qo\'shilgani yuqorida', ids({}), ['X', 'A', 'B', 'C', 'D']);
+  eq(G, 'filtr: davr', [ids({ per: 'today' }), ids({ per: 'week' }), ids({ per: 'month' }), ids({ per: 'all' })], [['X', 'A'], ['X', 'A', 'B'], ['X', 'A', 'B', 'C'], ['X', 'A', 'B', 'C', 'D']]);
+  eq(G, 'filtr: xarajat turi va status', [ids({ kind: 'sudden' }), ids({ status: 'useless' }), ids({ kind: 'daily', status: 'useless' })], [['B'], ['B', 'D'], ['D']]);
+  eq(G, 'filtr: toifa va guruh', [ids({ cat: 'x3' }), ids({ cat: 'x2' }), ids({ cat: 'g:Komunal' }), ids({ cat: 'g:Yo\'q' })], [['X', 'A', 'B'], ['C'], ['C', 'D'], []]);
+  eq(G, 'filtr: birlashgan', ids({ per: 'month', kind: 'daily', cat: 'x3' }), ['X', 'A']);
+  const list = L.filterLedger(F, {}, now1);
+  const days = L.byDay(list, F.rate);
+  eq(G, 'byDay: kunlar va kun jami', days.map((d) => [d.day, d.items.length, d.som]), [['2027-07-21', 2, 11500], ['2027-07-20', 1, 20000], ['2027-07-14', 1, 5000], ['2027-06-30', 1, 7000]]);
+  eq(G, 'totals', L.totals(list, F.rate), { n: 5, som: 43500, useful: 16500, useless: 27000, daily: 23500, sudden: 20000 });
+  eq(G, 'byCategory: guruhli toifa to\'liq nom bilan, kattasi birinchi', L.byCategory(list, F).map((r) => [r.label, r.som]), [['Oziq-ovqat', 31500], ['Komunal · Gaz', 7000], ['Komunal · Suv', 5000]]);
+  eq(G, 'recentNames: takrorlanmaydi (katta-kichik farqsiz), yangisi birinchi', L.recentNames(F), ['non', 'Gaz', 'Suv', 'Chips Cheers']);
+  eq(G, 'lastByName: oxirgisi, katta-kichik farqsiz', [L.lastByName(F, 'NON').id, L.lastByName(F, 'chips cheers').id, L.lastByName(F, 'yo\'q'), L.lastByName(F, '  ')], ['X', 'B', null, null]);
+  eq(G, 'outsideYear', [L.outsideYear(F), L.outsideYear(S)], [0, 1]);
+  const catsF = L.catMap(F);
+  eq(G, 'catLabel: toifa o\'chirilgan bo\'lsa saqlangan nom', [L.catLabel(catsF, E('q', 'x2', 1, '2027-01-01T00:00')), L.catLabel(catsF, E('q', 'yo\'q', 1, '2027-01-01T00:00', { catName: 'Eski' })), L.catLabel(catsF, E('q', 'yo\'q', 1, '2027-01-01T00:00'))],
+    ['Komunal · Suv', 'Eski', 'Toifasiz']);
+}
+
+// ---------------------------------------------------------------- varaq yozuvlarini tekshirish (normalize)
+function normalizeLedgerTests() {
+  const G = 'Varaq tekshiruvi';
+  const now = new Date(2026, 5, 15);
+  const base = blankState(now);
+  const good = E('e1', 'x2', 12000, '2026-06-15T14:32', { name: 'Chips', status: 'useless', kind: 'sudden', catName: 'Suv' });
+  const mk = (list) => normalize({ ...base, ledger: list }, now).ledger;
+  eq(G, 'to\'g\'ri yozuv o\'zgarmaydi', mk([good]), [good]);
+  eq(G, 'ledger yo\'q bo\'lsa bo\'sh ro\'yxat', normalize({ ...base, ledger: undefined }, now).ledger, []);
+  eq(G, 'ledger massiv bo\'lmasa bo\'sh ro\'yxat', normalize({ ...base, ledger: 'x' }, now).ledger, []);
+  const bad = [
+    { ...good, id: 'b1', amount: 0 }, { ...good, id: 'b2', amount: -5 }, { ...good, id: 'b3', amount: 'abc' },
+    { ...good, id: 'b4', ts: '2026-02-30T10:00' }, { ...good, id: 'b5', ts: '2026-06-15 10:00' }, { ...good, id: 'b6', ts: undefined },
+    null, 5, 'matn', [],
+  ];
+  eq(G, 'noto\'g\'ri summa, sana va turdagi yozuvlar tashlanadi', mk(bad).length, 0);
+  const odd = mk([{ ...good, id: 'o1', status: 'weird', kind: 'weird', cur: 'EUR', name: '', cat: 5, catName: null }])[0];
+  eq(G, 'noto\'g\'ri status/tur/valyuta/nom standart qiymatga o\'tadi', [odd.status, odd.kind, odd.cur, odd.name, odd.cat, odd.catName], ['useful', 'daily', 'UZS', 'Nomsiz', '', '']);
+  eq(G, 'uzun nom 60 belgigacha qirqiladi', mk([{ ...good, name: 'N'.repeat(100) }])[0].name.length, 60);
+  const dup = mk([good, { ...good }, { ...good, id: 'x1' }]);
+  eq(G, 'takroriy id yangilanadi (hammasi noyob, boshqa toifalar id si bilan ham to\'qnashmaydi)', [dup.length, new Set(dup.map((e) => e.id)).size, dup[0].id, dup.some((e, i) => i > 0 && e.id === 'x1')], [3, 3, 'e1', false]);
+  const many = [];
+  for (let i = 0; i < LEDGER_MAX + 5; i += 1) many.push({ ...good, id: 'm' + i });
+  const cut = mk(many);
+  eq(G, 'yozuvlar soni cheklanadi (eng yangilari qoladi)', [cut.length, cut[0].id, cut[cut.length - 1].id], [LEDGER_MAX, 'm5', 'm' + (LEDGER_MAX + 4)]);
+  eq(G, 'ledger bilan normalize ikkinchi marta o\'zgarmaydi', normalize(normalize({ ...base, ledger: [good, E('e2', 'x4', 3.5, '2026-01-01T00:00', { cur: 'USD' })] }, now), now).ledger.length, 2);
+  eq(G, 'ui.view: yangi "ledger" qabul qilinadi', normalize({ ...base, ui: { ...base.ui, view: 'ledger' } }, now).ui.view, 'ledger');
 }
 
 function render() {

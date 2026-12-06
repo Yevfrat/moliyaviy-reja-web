@@ -1,8 +1,13 @@
 // defaults.js - bo'sh holat, ID yaratish va tashqaridan kelgan ma'lumotni tekshirish (normalize)
-import { toISO } from './format.js';
+import { toISO, parseTs } from './format.js';
 
-export const VIEWS = ['home', 'month', 'plan', 'goals', 'debts', 'settings'];
+export const VIEWS = ['home', 'month', 'ledger', 'plan', 'goals', 'debts', 'settings'];
 export const STORAGE_KEY = 'moliyaviy-reja:v1';
+
+// Xarajat varag'i: status va xarajat turi qiymatlari (o'zbekcha nomlari js/ledger.js da)
+export const LEDGER_STATUS = ['useful', 'useless'];
+export const LEDGER_KIND = ['daily', 'sudden'];
+export const LEDGER_MAX = 10000;
 
 let idCounter = 0;
 export function uid(prefix = 'n') {
@@ -18,9 +23,16 @@ export const DEFAULT_INCOME = [
   ['Boshqa daromad', 'UZS'],
 ];
 
+/** Komunal guruhi: bitta katalog ichida alohida to'lovlar. */
+export const KOMUNAL = 'Komunal';
+export const KOMUNAL_ITEMS = ['Suv', 'Gaz', 'Svet (elektr)', 'Ahlat', "Qo'riqchi"];
+
+/** [nom, guruh]: guruh bo'sh bo'lsa, toifa yakka turadi. */
 export const DEFAULT_EXPENSE = [
-  'Uy-joy (ijara)', "Kommunal to'lov", 'Oziq-ovqat', 'Transport', 'Aloqa, internet', "Ta'lim, kurslar",
-  "Sog'liq", 'Kiyim-kechak', 'Dam olish', "Sovg'a, marosim", 'Xayriya', 'Boshqa xarajat',
+  ['Uy-joy (ijara)', ''],
+  ...KOMUNAL_ITEMS.map((n) => [n, KOMUNAL]),
+  ['Oziq-ovqat', ''], ['Transport', ''], ['Aloqa, internet', ''], ["Ta'lim, kurslar", ''],
+  ["Sog'liq", ''], ['Kiyim-kechak', ''], ['Dam olish', ''], ["Sovg'a, marosim", ''], ['Xayriya', ''], ['Boshqa xarajat', ''],
 ];
 
 export const DEFAULT_SCENARIOS = [
@@ -51,12 +63,13 @@ export function blankState(now = new Date()) {
     closedThrough: 0,
     scenarios: DEFAULT_SCENARIOS.map((s) => ({ ...s })),
     income: DEFAULT_INCOME.map(([name, cur], i) => ({ id: 'd' + (i + 1), name, cur, plan: zeros(), act: nulls() })),
-    expense: DEFAULT_EXPENSE.map((name, i) => ({ id: 'x' + (i + 1), name, cur: 'UZS', plan: zeros(), act: nulls() })),
+    expense: DEFAULT_EXPENSE.map(([name, group], i) => Object.assign({ id: 'x' + (i + 1), name }, group ? { group } : {}, { cur: 'UZS', plan: zeros(), act: nulls() })),
     debtAct: nulls(),
     loans: [],
     goals: [
       { id: 'g1', name: "Zaxira jamg'armasi", cur: 'UZS', target: null, deadline: toISO(year + 4, 12), current: 0, hissa: 0, reserve: true },
     ],
+    ledger: [],
     ui: { month, view: 'home', cur: 'UZS', scn: 0, theme: 'auto' },
   };
 }
@@ -89,6 +102,29 @@ function arr12(a, nullable) {
   return out;
 }
 
+/**
+ * Eski "Kommunal to'lov" (bitta toifa) o'rniga Komunal guruhini qo'yadi: Suv, Gaz, Svet, Ahlat, Qo'riqchi.
+ * Eski toifada summa bo'lsa, u o'chmaydi: "Boshqa kommunal" nomi bilan shu guruhda qoladi
+ * (foydalanuvchi summani yangi qatorlarga o'zi taqsimlaydi). Guruh allaqachon bor bo'lsa, hech narsa o'zgarmaydi.
+ */
+function upgradeKomunal(list, takeId) {
+  if (list.some((x) => x.group === KOMUNAL)) return list;
+  const i = list.findIndex((x) => !x.group && /^kom{1,2}unal( to'lov)?$/i.test(x.name.replace(/[‘’ʻʼ`]/g, "'")));
+  if (i < 0) return list;
+  const old = list[i];
+  const empty = old.plan.every((v) => !v) && old.act.every((v) => !v);
+  const kids = KOMUNAL_ITEMS.map((name) => ({ id: takeId('', 'x'), name, group: KOMUNAL, cur: old.cur, plan: zeros(), act: nulls() }));
+  const out = list.slice();
+  if (empty) {
+    out.splice(i, 1, ...kids);
+  } else {
+    old.name = 'Boshqa kommunal';
+    old.group = KOMUNAL;
+    out.splice(i, 1, ...kids, old);
+  }
+  return out;
+}
+
 /** Tashqaridan kelgan (fayl yoki eski saqlash) ma'lumotini xavfsiz holatga keltiradi. */
 export function normalize(raw, now = new Date()) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
@@ -113,6 +149,31 @@ export function normalize(raw, now = new Date()) {
     plan: arr12(it && it.plan, false),
     act: arr12(it && it.act, true),
   });
+  const mkInc = item('d');
+  const mkExp = item('x');
+  const expItem = (it) => {
+    const o = mkExp(it);
+    const g = strIn(it && it.group, 30);
+    if (g) o.group = g;
+    return o;
+  };
+  /** Xarajat varag'idagi bitta yozuv; sanasi yoki summasi noto'g'ri bo'lsa, tashlab yuboriladi. */
+  const ledgerEntry = (e) => {
+    if (!e || typeof e !== 'object') return null;
+    const amount = numIn(e.amount, 0, 1e13, 0);
+    if (!(amount > 0) || !parseTs(e.ts)) return null;
+    return {
+      id: takeId(e.id, 'e'),
+      name: strIn(e.name, 60, 'Nomsiz') || 'Nomsiz',
+      amount,
+      cur: cur(e.cur),
+      cat: strIn(e.cat, 40),
+      catName: strIn(e.catName, 40),
+      status: LEDGER_STATUS.includes(e.status) ? e.status : 'useful',
+      kind: LEDGER_KIND.includes(e.kind) ? e.kind : 'daily',
+      ts: e.ts,
+    };
+  };
 
   const S = {
     v: 1,
@@ -133,8 +194,8 @@ export function normalize(raw, now = new Date()) {
       const s = (raw.scenarios && raw.scenarios[i]) || {};
       return { name: strIn(s.name, 30, d.name) || d.name, si: numIn(s.si, -1, 5, d.si), se: numIn(s.se, -1, 5, d.se) };
     }),
-    income: raw.income.slice(0, 40).map(item('d')),
-    expense: raw.expense.slice(0, 60).map(item('x')),
+    income: raw.income.slice(0, 40).map(mkInc),
+    expense: upgradeKomunal(raw.expense.slice(0, 80).map(expItem), takeId),
     debtAct: arr12(raw.debtAct, true),
     loans: (Array.isArray(raw.loans) ? raw.loans : []).slice(0, 20).map((l) => ({
       id: takeId(l && l.id, 'l'),
@@ -158,6 +219,7 @@ export function normalize(raw, now = new Date()) {
         reserve,
       };
     }),
+    ledger: (Array.isArray(raw.ledger) ? raw.ledger : []).map(ledgerEntry).filter(Boolean).slice(-LEDGER_MAX),
     ui: {
       month: intIn(raw.ui && raw.ui.month, 0, 11, base.ui.month),
       view: VIEWS.includes(raw.ui && raw.ui.view) ? raw.ui.view : 'home',

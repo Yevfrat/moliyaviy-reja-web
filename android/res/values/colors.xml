@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- veb-ilovaning yorug' rejimdagi fon rangi (css/app.css dagi bg o'zgaruvchisi bilan bir xil) -->
+    <color name="bg">#F2F4F9</color>
+</resources>

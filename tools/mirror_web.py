@@ -182,18 +182,28 @@ def model(S, month, cur, scn_i):
     debt_m = value(pay_tot[month], debt_act(month), month, 0.0)
     dsr = debt_m / inc_m if inc_m > 0 else 0.0
 
-    cats = []  # (nom, id, reja, haqiqiy, hisobdagi qiymat)
+    cats = []  # (nom, id, reja, haqiqiy, hisobdagi qiymat, guruh)
     for it in S["expense"]:
         cats.append((it["name"], it["id"], plan_of(it, month), act_of(it, month),
-                     value(plan_of(it, month), act_of(it, month), month, se)))
-    cats.append(("Qarz to'lovlari", "debt", pay_tot[month], debt_act(month), debt_m))
+                     value(plan_of(it, month), act_of(it, month), month, se), it.get("group", "")))
+    cats.append(("Qarz to'lovlari", "debt", pay_tot[month], debt_act(month), debt_m, ""))
 
     tot = sum(c[4] for c in cats)
-    ranked = sorted(range(len(cats)), key=lambda i: (-cats[i][4], i))[:6]
+    # diagramma bo'laklari: guruh (Komunal) bitta bo'lak, u birinchi a'zosi turgan joyda turadi
+    parts, g_at = [], {}
+    for c in cats:
+        if not c[5]:
+            parts.append([c[0], c[4]])
+            continue
+        if c[5] not in g_at:
+            g_at[c[5]] = len(parts)
+            parts.append([c[5], 0.0])
+        parts[g_at[c[5]]][1] += c[4]
+    ranked = sorted(range(len(parts)), key=lambda i: (-parts[i][1], i))[:6]
     donut = []
     for i in ranked:
-        if cats[i][4] > 0:
-            donut.append([cats[i][0], cats[i][4], short(cats[i][0]) + " · " + str(jsround(cats[i][4] / tot * 100)) + "%"])
+        if parts[i][1] > 0:
+            donut.append([parts[i][0], parts[i][1], short(parts[i][0]) + " · " + str(jsround(parts[i][1] / tot * 100)) + "%"])
     other = max(0.0, tot - sum(d[1] for d in donut))
     if other > 0.5:
         donut.append(["Boshqa", other, "Boshqa · " + str(jsround(other / tot * 100)) + "%"])
@@ -255,7 +265,7 @@ def model(S, month, cur, scn_i):
         al.append(("danger", "Qarz yuki %d%% — %d%% dan oshmasligi kerak" % (jsround(dsr * 100), jsround(thr["debt"] * 100))))
     if sum_hissa > 0 and sum_hissa > avg_net_f:
         al.append(("warn", "Maqsadlarga oylik hissa (" + mon(sum_hissa) + ") qoldiqdan (" + mon(max(0.0, avg_net_f)) + ") oshib ketdi"))
-    for (name, _id, plan, act, _v) in cats:
+    for (name, _id, plan, act, _v, _g) in cats:
         if act is not None and plan > 0 and (act / plan - 1) > thr["over"]:
             al.append(("danger", "%s: byudjetdan %d%% oshdi" % (name, jsround((act / plan - 1) * 100))))
     for g in goals:
@@ -282,16 +292,24 @@ def model(S, month, cur, scn_i):
 
 
 # ----------------------------------------------------------------------------- variantlar
-def variants():
+def variants(sample):
     """(nom, [(yo'l, qiymat), ...]) - namuna holatiga qo'llanadigan o'zgartirishlar."""
+    X = {x["name"]: i for i, x in enumerate(sample["expense"])}  # toifa nomi -> indeks
+
+    def xp(name, field, month):
+        return "expense.%d.%s.%d" % (X[name], field, month)
+
     return [
         ("sample", []),
         ("yopiq-3-oy", [("closedThrough", 3)]),
         ("hammasi-ochiq", [("closedThrough", 0)]),
         ("hammasi-yopiq", [("closedThrough", 12)]),
-        ("iyul-qisman", [("expense.2.act.6", 1500000), ("expense.0.act.6", 1500000), ("income.0.act.6", 6500000),
+        ("iyul-qisman", [(xp("Oziq-ovqat", "act", 6), 1500000), (xp("Uy-joy (ijara)", "act", 6), 1500000), ("income.0.act.6", 6500000),
                          ("income.2.act.6", 200), ("debtAct.6", 1500000)]),
-        ("katta-oshish", [("expense.2.act.5", 4000000), ("expense.3.act.5", 1500000), ("income.0.act.5", 3000000)]),
+        ("katta-oshish", [(xp("Oziq-ovqat", "act", 5), 4000000), (xp("Transport", "act", 5), 1500000), ("income.0.act.5", 3000000)]),
+        # Komunal guruhi diagrammada eng katta bo'lak bo'lsin va ochiq oyda reja ustiga chiqsin
+        ("komunal-katta", [(xp("Svet (elektr)", "act", 0), 6000000), (xp("Gaz", "act", 0), 3000000), (xp("Svet (elektr)", "act", 5), 5000000),
+                           (xp("Gaz", "act", 7), 900000)]),
         ("qarz-turlari", [("loans", [
             dict(id="l1", name="Foizsiz", cur="UZS", bal=6000000, rate=0.0, pay=500000),
             dict(id="l2", name="Dollar krediti", cur="USD", bal=2000, rate=0.12, pay=150),
@@ -331,7 +349,7 @@ def build_cases():
     for month, scn in ((5, 0), (5, 2), (8, 0), (8, 1)):
         add("sample", [], month, "USD", scn, arrays=False)
     # boshqa variantlar
-    for vname, patch in variants()[1:]:
+    for vname, patch in variants(sample)[1:]:
         for month in (0, 5, 11):
             for scn in (0, 2):
                 add(vname, patch, month, "UZS" if month != 5 else "USD", scn, arrays=(month == 5))

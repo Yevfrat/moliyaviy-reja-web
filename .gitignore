@@ -14,3 +14,13 @@ __pycache__/
 .vscode/
 .idea/
 .claude/
+
+# Android: yig'ish natijalari va imzo kalitlari (kalit hech qachon repoga tushmasligi kerak)
+build/
+dist/
+*.apk
+*.idsig
+*.p12
+*.jks
+*.keystore
+keys/

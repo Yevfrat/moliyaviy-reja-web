@@ -1,4 +1,5 @@
-// Namuna ma'lumotlar (Excel "namuna" faylidagi bilan bir xil). Avtomatik yaratilgan: gen_sample.py
+// Namuna ma'lumotlar (Excel "namuna" faylidagi bilan bir xil; Komunal toifasi 5 ta qatorga bo'lingan, yig'indisi o'zgarmagan).
+// Avtomatik yaratilgan: tools/make_sample.py (manba: tests/sample-state.json). Qo'lda tahrirlamang.
 // Muallif ma'lumotlari emas: hammasi o'ylab topilgan, real ko'rinishdagi misol.
 
 const SAMPLE = {
@@ -65,10 +66,43 @@ const SAMPLE = {
     },
     {
       id: "x2",
-      name: "Kommunal to'lov",
+      name: "Suv",
+      group: "Komunal",
       cur: "UZS",
-      plan: [650000, 600000, 500000, 400000, 350000, 350000, 400000, 400000, 350000, 400000, 550000, 650000],
-      act: [680000, 650000, 480000, 400000, 340000, 360000, null, null, null, null, null, null]
+      plan: [40000, 40000, 40000, 40000, 40000, 50000, 50000, 50000, 40000, 40000, 40000, 40000],
+      act: [40000, 40000, 42000, 40000, 40000, 52000, null, null, null, null, null, null]
+    },
+    {
+      id: "x13",
+      name: "Gaz",
+      group: "Komunal",
+      cur: "UZS",
+      plan: [300000, 260000, 160000, 70000, 25000, 20000, 20000, 20000, 30000, 90000, 220000, 300000],
+      act: [310000, 270000, 150000, 65000, 20000, 18000, null, null, null, null, null, null]
+    },
+    {
+      id: "x14",
+      name: "Svet (elektr)",
+      group: "Komunal",
+      cur: "UZS",
+      plan: [245000, 235000, 235000, 225000, 220000, 215000, 265000, 265000, 215000, 205000, 225000, 245000],
+      act: [265000, 275000, 223000, 230000, 215000, 225000, null, null, null, null, null, null]
+    },
+    {
+      id: "x15",
+      name: "Ahlat",
+      group: "Komunal",
+      cur: "UZS",
+      plan: [15000, 15000, 15000, 15000, 15000, 15000, 15000, 15000, 15000, 15000, 15000, 15000],
+      act: [15000, 15000, 15000, 15000, 15000, 15000, null, null, null, null, null, null]
+    },
+    {
+      id: "x16",
+      name: "Qo'riqchi",
+      group: "Komunal",
+      cur: "UZS",
+      plan: [50000, 50000, 50000, 50000, 50000, 50000, 50000, 50000, 50000, 50000, 50000, 50000],
+      act: [50000, 50000, 50000, 50000, 50000, 50000, null, null, null, null, null, null]
     },
     {
       id: "x3",
@@ -143,7 +177,14 @@ const SAMPLE = {
   ],
   debtAct: [1500000, 1500000, 1500000, 1500000, 1500000, 1500000, null, null, null, null, null, null],
   loans: [
-    { id: "l1", name: "Maishiy texnika krediti", cur: "UZS", bal: 9600000, rate: 0.24, pay: 1000000 },
+    {
+      id: "l1",
+      name: "Maishiy texnika krediti",
+      cur: "UZS",
+      bal: 9600000,
+      rate: 0.24,
+      pay: 1000000
+    },
     { id: "l2", name: "Ta'lim krediti", cur: "UZS", bal: 12000000, rate: 0.16, pay: 500000 }
   ],
   goals: [
@@ -198,6 +239,7 @@ const SAMPLE = {
       reserve: false
     }
   ],
+  ledger: [],
   ui: { month: 5, view: "home", cur: "UZS", scn: 0, theme: "auto" }
 };
 

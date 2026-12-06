@@ -6,7 +6,7 @@
  *
  * Fayl ro'yxati o'zgarsa yoki katta yangilanish bo'lsa, VERSION ni oshiring.
  */
-const VERSION = '1.0.0';
+const VERSION = '1.2.0';
 const CACHE = 'moliyaviy-reja-' + VERSION;
 
 const SHELL = [
@@ -19,12 +19,16 @@ const SHELL = [
   'js/charts.js',
   'js/defaults.js',
   'js/format.js',
+  'js/group.js',
+  'js/ledger.js',
+  'js/native.js',
   'js/sample-data.js',
   'js/store.js',
   'js/ui.js',
   'js/views/shared.js',
   'js/views/home.js',
   'js/views/month.js',
+  'js/views/ledger.js',
   'js/views/plan.js',
   'js/views/goals.js',
   'js/views/debts.js',

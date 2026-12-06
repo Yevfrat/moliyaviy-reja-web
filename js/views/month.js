@@ -1,6 +1,8 @@
 // views/month.js - Oy: tanlangan oyning daromad va xarajatlari (reja va haqiqat), tez qo'shish, oyni yopish
 import { esc, MONTHS, money, parseNum, inputVal } from '../format.js';
 import { compute } from '../calc.js';
+import { blocks, groupRow } from '../group.js';
+import { ledgerSums, withLedger } from '../ledger.js';
 import { icon, openSheet, fld, formVal, toast, confirmSheet } from '../ui.js';
 import * as store from '../store.js';
 import { nk, unit, chip, card, head, pvaRow, emptyBox } from './shared.js';
@@ -22,14 +24,29 @@ export function render(R, S) {
     + '<span class="hint">' + (closed ? 'Oy yopilgan: ma\'lumotlar o\'zgartirilishi mumkin.' : 'Oy tugagach yoping: shunda prognoz aniqlashadi.') + '</span></div>',
   { cls: 'c-12', i: 0 });
 
+  // varaqdagi yozuvlar toifaning haqiqiy summasiga qo'shilgan: shu qatorlarga "varaq" belgisi qo'yiladi
+  const led = ledgerSums(S);
+  const ledTag = (r) => {
+    const a = led.get(r.id);
+    return a && a[R.m0] > 0 ? '<em class="tag led">varaq</em>' : '';
+  };
+  const rowHTML = (r, kind, child) => pvaRow(R, r, kind, 'data-act="row" data-kind="' + (r.kind === 'debt' ? 'debt' : kind) + '" data-id="' + esc(r.id) + '"', 'button',
+    { cls: child ? 'child' : '', extra: kind === 'exp' ? ledTag(r) : '' });
+  const listHTML = (rows, kind) => (kind === 'exp'
+    ? blocks(rows).map((b) => (b.group
+      ? pvaRow(R, groupRow(b.group, b.rows, R.isClosed), 'exp', '', 'div') + b.rows.map((r) => rowHTML(r, kind, true)).join('')
+      : rowHTML(b.rows[0], kind, false))).join('')
+    : rows.map((r) => rowHTML(r, kind, false)).join(''));
+
   const section = (title, rows, kind, i) => {
     const sumEff = rows.reduce((a, r) => a + r.eff, 0);
     const sumPlan = rows.reduce((a, r) => a + r.plan, 0);
     return card(head(title, '<span class="unit-note">' + esc(unit(R)) + '</span>')
       + (rows.length
-        ? '<div class="list">' + rows.map((r) => pvaRow(R, r, kind, 'data-act="row" data-kind="' + (r.kind === 'debt' ? 'debt' : kind) + '" data-id="' + esc(r.id) + '"', 'button')).join('') + '</div>'
+        ? '<div class="list">' + listHTML(rows, kind) + '</div>'
         : emptyBox("Hali yo'q. Reja bo'limida qo'shing.", '<a class="btn small" href="#/reja">Rejaga o\'tish</a>'))
-      + '<div class="totline"><span>Hisobda jami</span><b>' + esc(nk(R, sumEff)) + '</b><span class="muted">reja: ' + esc(nk(R, sumPlan)) + '</span></div>',
+      + '<div class="totline"><span>Hisobda jami</span><b>' + esc(nk(R, sumEff)) + '</b><span class="muted">reja: ' + esc(nk(R, sumPlan)) + '</span></div>'
+      + (kind === 'exp' ? '<a class="link led-link" href="#/varaq">' + icon('sheet') + "Kundalik xarajatlarni varaqqa yozish" + icon('right') + '</a>' : ''),
     { cls: 'c-6', i });
   };
 
@@ -48,7 +65,7 @@ function findItem(S, kind, id) {
 
 function openRow(kind, id) {
   const S = store.get();
-  const R = compute(S);
+  const R = compute(withLedger(S));
   const it = findItem(S, kind, id);
   if (!it) return;
   const rows = kind === 'inc' ? R.rowsInc : R.rowsExp;
@@ -56,14 +73,18 @@ function openRow(kind, id) {
   const m0 = R.m0;
   const cur = it.cur;
   const f = cur === 'USD' ? R.rate : 1;
-  const have = it.act[m0];
+  const have = it.act[m0];                                              // qo'lda kiritilgan
+  const led = kind === 'exp' ? (ledgerSums(S).get(id) || [])[m0] || 0 : 0; // varaqdan (toifa valyutasida)
+  const hasAny = have != null || led > 0;
+  const total = (have || 0) + led;
   const planNative = row.plan / f;
   const closed = R.isClosed;
-  const defMode = closed || have == null ? 'set' : 'add';
+  const defMode = closed || !hasAny ? 'set' : 'add';
   const planTxt = kind === 'debt' ? "Jadvaldagi to'lov: " + money(planNative, cur) : 'Reja: ' + money(planNative, cur);
-  const body = '<p class="sheet-note">' + esc(planTxt) + (have != null ? ' · hozircha: <b>' + esc(money(have, cur)) + '</b>' : ' · hali kiritilmagan') + '</p>'
+  const body = '<p class="sheet-note">' + esc(planTxt) + (hasAny ? ' · hozircha: <b>' + esc(money(total, cur)) + '</b>' : ' · hali kiritilmagan')
+    + (led > 0 ? '<br>Shundan varaqdan: <b>' + esc(money(led, cur)) + '</b> (yozuvlar Varaq bo\'limida)' : '') + '</p>'
     + fld.seg('mode', [['add', "Qo'shish"], ['set', 'Jami summa']], defMode, 'Qanday kiritasiz?')
-    + fld.money('amount', 'Summa', defMode === 'set' && have != null ? have : '', { unit: curUnit(cur), ph: '0' })
+    + fld.money('amount', 'Summa', defMode === 'set' && hasAny ? total : '', { unit: curUnit(cur), ph: '0' })
     + (kind === 'debt' ? '<p class="hint">Bo\'sh qoldirsangiz, jadvaldagi to\'lov hisobga olinadi.</p>' : '');
   openSheet({
     title: it.name + ' · ' + MONTHS[m0],
@@ -73,23 +94,27 @@ function openRow(kind, id) {
       if (e.target.name !== 'mode') return;
       // "Jami summa" rejimida joriy jamini ko'rsatamiz, "Qo'shish" rejimida maydon bo'sh bo'ladi
       const inp = api.root().querySelector('#f-amount');
-      inp.value = e.target.value === 'set' && have != null ? inputVal(have) : '';
+      inp.value = e.target.value === 'set' && hasAny ? inputVal(total) : '';
       inp.focus();
       inp.select();
     },
     danger: have != null ? { label: 'Tozalash', onClick() {
       const snap = store.snapshot();
       store.mutate((st) => { findItem(st, kind, id).act[m0] = null; });
-      toast('Kiritilgan summa tozalandi', { action: { label: 'Qaytarish', fn: () => store.replace(snap) } });
+      toast(led > 0 ? "Qo'lda kiritilgan summa tozalandi (varaqdagi yozuvlar qoladi)" : 'Kiritilgan summa tozalandi', { action: { label: 'Qaytarish', fn: () => store.replace(snap) } });
     } } : null,
     onSubmit(fd, api) {
       const amt = parseNum(formVal(fd, 'amount'));
       if (amt == null || amt < 0) return api.error("Summani to'g'ri kiriting (0 yoki undan katta).", 'amount');
       const mode = formVal(fd, 'mode');
+      // "Jami summa": kiritilgan son varaqdagi yozuvlarni ham o'z ichiga oladi, shuning uchun qo'lda qismi = jami - varaq
+      if (mode === 'set' && amt < led - 1e-6) {
+        return api.error('Jami summa varaqdagi yozuvlardan (' + money(led, cur) + ") kam bo'lishi mumkin emas. Yozuvlarni Varaq bo'limida o'zgartiring.", 'amount');
+      }
       const snap = store.snapshot();
-      const next = mode === 'add' ? (have || 0) + amt : amt;
+      const next = mode === 'add' ? (have || 0) + amt : Math.max(0, amt - led);
       store.mutate((st) => { findItem(st, kind, id).act[m0] = next; });
-      toast(mode === 'add' ? 'Qo\'shildi: ' + it.name + ' +' + money(amt, cur) : 'Saqlandi: ' + it.name + ' — ' + money(next, cur), { action: { label: 'Qaytarish', fn: () => store.replace(snap) } });
+      toast(mode === 'add' ? 'Qo\'shildi: ' + it.name + ' +' + money(amt, cur) : 'Saqlandi: ' + it.name + ' — ' + money(amt, cur), { action: { label: 'Qaytarish', fn: () => store.replace(snap) } });
       return true;
     },
   });
@@ -97,7 +122,7 @@ function openRow(kind, id) {
 
 // ------------------------------------------------------------------ tez qo'shish
 function optionsFor(S, kind) {
-  return (kind === 'inc' ? S.income : S.expense).map((x) => [x.id, x.name]);
+  return (kind === 'inc' ? S.income : S.expense).map((x) => [x.id, x.group && kind === 'exp' ? x.group + ' · ' + x.name : x.name]);
 }
 
 function openQuick(kind0) {
@@ -107,7 +132,8 @@ function openQuick(kind0) {
   const opts = optionsFor(S, kind);
   const body = fld.seg('kind', [['exp', 'Xarajat'], ['inc', 'Daromad']], kind)
     + fld.select('id', toifaLabel(kind), opts.length ? opts : [['', "Avval Reja bo'limida qo'shing"]], opts.length ? opts[0][0] : '')
-    + fld.money('amount', 'Summa', '', { unit: curUnit(unitOf(S, kind, opts.length ? opts[0][0] : '')), ph: '0' });
+    + fld.money('amount', 'Summa', '', { unit: curUnit(unitOf(S, kind, opts.length ? opts[0][0] : '')), ph: '0' })
+    + '<p class="hint">Bu oyna oy bo\'yicha umumiy summa uchun. Kundalik xarajatlarni (chips, non, taksi...) Varaq bo\'limida yozing: ular toifaga o\'zi qo\'shiladi.</p>';
   openSheet({
     title: "Tez qo'shish · " + MONTHS[R.m0],
     body,

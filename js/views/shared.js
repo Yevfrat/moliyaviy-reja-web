@@ -49,8 +49,12 @@ export function emptyBox(text, btn = '') {
   return '<div class="empty">' + icon('sparkle') + '<p>' + esc(text) + '</p>' + btn + '</div>';
 }
 
-/** Reja va haqiqat qatori (progress bilan). tag: 'button' bosiladigan, 'div' oddiy. */
-export function pvaRow(R, r, kind, attrs = '', tag = 'div') {
+/**
+ * Reja va haqiqat qatori (progress bilan). tag: 'button' bosiladigan, 'div' oddiy.
+ * o.cls - qo'shimcha sinf (masalan 'child'), o.extra - nomdan keyin qo'yiladigan belgi (HTML).
+ * r.isGroup bo'lsa (guruh sarlavhasi), nom oldida papka belgisi chiqadi.
+ */
+export function pvaRow(R, r, kind, attrs = '', tag = 'div', o = {}) {
   const shown = r.act != null ? r.act : R.isClosed ? r.eff : 0;
   const plan = r.plan;
   const max = Math.max(shown, plan, 1);
@@ -64,8 +68,8 @@ export function pvaRow(R, r, kind, attrs = '', tag = 'div') {
   if (r.act == null && R.isClosed && r.eff > 0) amount = nk(R, r.eff);
   const tail = plan > 0 ? '<small>/ ' + nk(R, plan) + '</small>' : '<small>rejasiz</small>';
   const planTag = r.fromPlan ? '<em class="tag">reja</em>' : '';
-  return '<' + tag + ' class="row pva ' + col + '"' + (tag === 'button' ? ' type="button"' : '') + ' ' + attrs + '>'
-    + '<span class="grow"><span class="nm">' + esc(r.name) + (r.auto ? ' <em class="tag">avto</em>' : '') + planTag + '</span>'
+  return '<' + tag + ' class="row pva ' + col + (r.isGroup ? ' grp' : '') + (o.cls ? ' ' + o.cls : '') + '"' + (tag === 'button' ? ' type="button"' : '') + ' ' + attrs + '>'
+    + '<span class="grow"><span class="nm">' + (r.isGroup ? icon('folder') : '') + esc(r.name) + (r.auto ? ' <em class="tag">avto</em>' : '') + planTag + (o.extra || '') + '</span>'
     + '<span class="bar"><i style="--w:' + (fill * 100).toFixed(1) + '%"></i>' + (mark != null ? '<b class="mark" style="--p:' + (mark * 100).toFixed(1) + '%"></b>' : '') + '</span></span>'
     + '<span class="amt"><b>' + amount + '</b>' + tail + '</span></' + tag + '>';
 }

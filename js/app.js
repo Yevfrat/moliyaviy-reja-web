@@ -4,22 +4,25 @@ import { compute } from './calc.js';
 import { blankState } from './defaults.js';
 import { sampleState } from './sample-data.js';
 import * as charts from './charts.js';
-import { icon, initSheet, initTips, openSheet, closeSheet, toast } from './ui.js';
+import { icon, initSheet, initTips, openSheet, closeSheet, isSheetOpen, toast } from './ui.js';
 import { esc, MONTHS, parseNum, inputVal } from './format.js';
 import * as home from './views/home.js';
 import * as month from './views/month.js';
+import * as ledger from './views/ledger.js';
 import * as plan from './views/plan.js';
 import * as goals from './views/goals.js';
 import * as debts from './views/debts.js';
 import * as settings from './views/settings.js';
+import * as native from './native.js';
+import { withLedger } from './ledger.js';
 
-const VIEW = { home, month, plan, goals, debts, settings };
-const ROUTES = { '': 'home', '/': 'home', '/oy': 'month', '/reja': 'plan', '/maqsad': 'goals', '/qarz': 'debts', '/sozlama': 'settings' };
-const HASH = { home: '#/', month: '#/oy', plan: '#/reja', goals: '#/maqsad', debts: '#/qarz', settings: '#/sozlama' };
-const TITLES = { home: 'Bosh sahifa', month: 'Oy', plan: 'Reja', goals: 'Maqsadlar', debts: 'Qarzlar', settings: 'Sozlamalar' };
-const NAV = [['home', 'Bosh sahifa', 'home', 'Bosh'], ['month', 'Oy', 'month', 'Oy'], ['plan', 'Reja', 'plan', 'Reja'], ['goals', 'Maqsadlar', 'goals', 'Maqsad'], ['debts', 'Qarzlar', 'debts', 'Qarz']];
+const VIEW = { home, month, ledger, plan, goals, debts, settings };
+const ROUTES = { '': 'home', '/': 'home', '/oy': 'month', '/varaq': 'ledger', '/reja': 'plan', '/maqsad': 'goals', '/qarz': 'debts', '/sozlama': 'settings' };
+const HASH = { home: '#/', month: '#/oy', ledger: '#/varaq', plan: '#/reja', goals: '#/maqsad', debts: '#/qarz', settings: '#/sozlama' };
+const TITLES = { home: 'Bosh sahifa', month: 'Oy', ledger: "Xarajat varag'i", plan: 'Reja', goals: 'Maqsadlar', debts: 'Qarzlar', settings: 'Sozlamalar' };
+const NAV = [['home', 'Bosh sahifa', 'home', 'Bosh'], ['month', 'Oy', 'month', 'Oy'], ['ledger', "Xarajat varag'i", 'sheet', 'Varaq'], ['plan', 'Reja', 'plan', 'Reja'], ['goals', 'Maqsadlar', 'goals', 'Maqsad'], ['debts', 'Qarzlar', 'debts', 'Qarz']];
 const WITH_MONTH = ['home', 'month', 'goals', 'debts'];
-const WITH_CUR = ['home', 'month', 'plan', 'goals', 'debts'];
+const WITH_CUR = ['home', 'month', 'ledger', 'plan', 'goals', 'debts'];
 
 const LOGO = '<span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32" width="22" height="22" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 21.5 12.5 15l4.5 4.5L25.5 10"/><path d="M20 10h5.5v5.5"/></svg></span>';
 
@@ -35,8 +38,10 @@ function effectiveTheme(S) {
 
 function applyTheme(S) {
   document.documentElement.dataset.theme = S.ui.theme;
+  const dark = effectiveTheme(S) === 'dark';
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', effectiveTheme(S) === 'dark' ? '#0b1220' : '#f3f5f9');
+  if (meta) meta.setAttribute('content', dark ? '#0b1220' : '#f3f5f9');
+  native.syncBars(dark, S.ui.theme); // Android ilovasida: holat paneli rangi
 }
 
 // ------------------------------------------------------------------ qobiq (yuqori panel, boshqaruv, menyu)
@@ -87,7 +92,7 @@ function renderMain(S, R, fresh) {
 
 function renderAll() {
   const S = store.get();
-  const R = compute(S);
+  const R = compute(withLedger(S)); // varaqdagi yozuvlar toifalarning haqiqiy summasiga qo'shilgan holat
   applyTheme(S);
   const fresh = last.view !== S.ui.view || last.month !== S.ui.month;
   renderChrome(S, R);
@@ -128,7 +133,7 @@ const appActions = {
   },
 };
 
-const ACTIONS = Object.assign({}, appActions, home.actions, month.actions, plan.actions, goals.actions, debts.actions, settings.actions);
+const ACTIONS = Object.assign({}, appActions, home.actions, month.actions, ledger.actions, plan.actions, goals.actions, debts.actions, settings.actions);
 
 function showOnboarding() {
   openSheet({
@@ -164,6 +169,19 @@ function boot() {
   }
   initSheet();
   initTips();
+  // Android ilovasi (WebView) bilan aloqa; oddiy brauzerda hech narsa qilmaydi
+  native.init({
+    onBack() {
+      if (isSheetOpen()) { closeSheet(); return true; }
+      if (store.get().ui.view !== 'home') { location.hash = '#/'; return true; }
+      return false;
+    },
+    onFlush() { if (store.get()) store.save(); },
+    onSaved(status, name) {
+      if (status === 'ok') toast('Saqlandi: ' + name, { kind: 'ok' });
+      else if (status === 'error') toast("Faylni saqlab bo'lmadi", { kind: 'warn' });
+    },
+  });
   store.subscribe(renderAll);
 
   document.addEventListener('click', (e) => {
@@ -184,12 +202,19 @@ function boot() {
     }
   });
   document.addEventListener('change', (e) => {
+    // data-change="amal": tanlash maydoni o'zgarganda amal chaqiriladi (masalan, varaq filtri)
+    const hook = e.target.closest && e.target.closest('[data-change]');
+    if (hook) {
+      const fn = ACTIONS[hook.dataset.change];
+      if (fn) fn(hook, e);
+      return;
+    }
     const el = e.target.closest && e.target.closest('[data-path]');
     if (!el) return;
     if (settings.applyField(el)) {
       const S = store.get();
       applyTheme(S);
-      renderChrome(S, compute(S));
+      renderChrome(S, compute(withLedger(S)));
     }
   });
   $('#import-file').addEventListener('change', (e) => {
@@ -217,7 +242,7 @@ function boot() {
   if (loaded.broken) toast("Saqlangan ma'lumotni o'qib bo'lmadi. Bo'sh shablon ochildi.", { kind: 'warn', ms: 6000 });
   if (first) setTimeout(showOnboarding, 250);
 
-  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !native.isNative) {
     window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
   }
 }

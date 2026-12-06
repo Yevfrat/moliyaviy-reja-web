@@ -35,6 +35,9 @@ const P = {
   more: '<path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="3"/>',
   sparkle: '<path d="M12 3.5 13.9 9l5.6 1.9-5.6 1.9L12 18.5l-1.9-5.7L4.5 10.9 10.1 9 12 3.5Z"/>',
   file: '<path d="M7 3.5h6.5L18 8v11a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 19V5A1.5 1.5 0 0 1 7.5 3.5"/><path d="M13.5 3.5V8H18M9 13h6M9 16.5h4"/>',
+  sheet: '<path d="M6 3.5h12v17l-3-2-3 2-3-2-3 2z"/><path d="M9.5 8h5M9.5 11.5h5M9.5 15h2.5"/>',
+  folder: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7.5Z"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
 };
 
 export function icon(name, cls = '') {
@@ -44,12 +47,42 @@ export function icon(name, cls = '') {
 // ------------------------------------------------------------------ forma maydonlari
 const attr = (a) => (a ? ' ' + a : '');
 
+/** <option> lar; uchinchi element (guruh) bir xil bo'lgan ketma-ket variantlar <optgroup> ichiga olinadi. */
+export function optionsHTML(options, value) {
+  let html = '';
+  let open = '';
+  options.forEach(([v, t, g]) => {
+    const grp = g || '';
+    if (grp !== open) {
+      if (open) html += '</optgroup>';
+      if (grp) html += '<optgroup label="' + esc(grp) + '">';
+      open = grp;
+    }
+    html += '<option value="' + esc(v) + '"' + (String(v) === String(value) ? ' selected' : '') + '>' + esc(t) + '</option>';
+  });
+  if (open) html += '</optgroup>';
+  return html;
+}
+
 export const fld = {
   text(name, label, value, o = {}) {
     return '<div class="field"><label for="f-' + name + '">' + esc(label) + '</label>'
       + '<input id="f-' + name + '" name="' + name + '" type="text" value="' + esc(value) + '" autocomplete="off" maxlength="' + (o.max || 40) + '"'
-      + (o.ph ? ' placeholder="' + esc(o.ph) + '"' : '') + attr(o.attrs) + '>'
+      + (o.ph ? ' placeholder="' + esc(o.ph) + '"' : '') + (o.list ? ' list="' + o.list + '"' : '') + attr(o.attrs) + '>'
       + (o.hint ? '<p class="hint">' + esc(o.hint) + '</p>' : '') + '</div>';
+  },
+  /** Yozayotganda taklif qilinadigan qiymatlar ro'yxati (matn maydonining list="id" bilan bog'lanadi). */
+  datalist(id, values) {
+    return '<datalist id="' + id + '">' + values.map((v) => '<option value="' + esc(v) + '"></option>').join('') + '</datalist>';
+  },
+  /** Sana ("2026-12-06") va soat ("14:32") maydonlari: brauzerning o'z tanlagichi chiqadi. */
+  date(name, label, value, o = {}) {
+    return '<div class="field"><label for="f-' + name + '">' + esc(label) + '</label>'
+      + '<input id="f-' + name + '" name="' + name + '" type="date" value="' + esc(value) + '"' + attr(o.attrs) + '></div>';
+  },
+  time(name, label, value, o = {}) {
+    return '<div class="field"><label for="f-' + name + '">' + esc(label) + '</label>'
+      + '<input id="f-' + name + '" name="' + name + '" type="time" value="' + esc(value) + '"' + attr(o.attrs) + '></div>';
   },
   /** Pul/son maydoni (o'nlik kasr bilan), unit - o'ng tomondagi birlik. */
   money(name, label, value, o = {}) {
@@ -65,10 +98,10 @@ export const fld = {
       + esc(pctInput(value)) + '"' + attr(o.attrs) + '><span class="u">%</span></div>'
       + (o.hint ? '<p class="hint">' + esc(o.hint) + '</p>' : '') + '</div>';
   },
+  /** options: [qiymat, matn] yoki [qiymat, matn, guruh]; ketma-ket kelgan bir xil guruhlar <optgroup> ichiga joylanadi. */
   select(name, label, options, value, o = {}) {
     return '<div class="field"><label for="f-' + name + '">' + esc(label) + '</label>'
-      + '<div class="sel"><select id="f-' + name + '" name="' + name + '"' + attr(o.attrs) + '>'
-      + options.map(([v, t]) => '<option value="' + esc(v) + '"' + (String(v) === String(value) ? ' selected' : '') + '>' + esc(t) + '</option>').join('')
+      + '<div class="sel"><select id="f-' + name + '" name="' + name + '"' + attr(o.attrs) + '>' + optionsHTML(options, value)
       + '</select></div>' + (o.hint ? '<p class="hint">' + esc(o.hint) + '</p>' : '') + '</div>';
   },
   /** Radio tugmalar (segment ko'rinishida). */

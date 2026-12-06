@@ -74,7 +74,7 @@ export function compute(S, o = {}) {
   const norm = (it, kind) => {
     const f = cfOf(it.cur);
     return {
-      id: it.id, name: it.name, cur: it.cur, f, kind, auto: false,
+      id: it.id, name: it.name, cur: it.cur, f, kind, auto: false, group: kind === 'exp' && it.group ? it.group : '',
       plan: range12((j) => N(it.plan && it.plan[j]) * f),
       act: range12((j) => {
         const a = enteredOf(it.act, j);
@@ -85,7 +85,7 @@ export function compute(S, o = {}) {
   const incItems = S.income.map((it) => norm(it, 'inc'));
   const expItems = S.expense.map((it) => norm(it, 'exp'));
   const debtItem = {
-    id: 'debt', name: "Qarz to'lovlari", cur: 'UZS', f: 1, kind: 'debt', auto: true,
+    id: 'debt', name: "Qarz to'lovlari", cur: 'UZS', f: 1, kind: 'debt', auto: true, group: '',
     plan: debtPay.slice(),
     act: range12((j) => enteredOf(S.debtAct, j)),
   };
@@ -133,7 +133,7 @@ export function compute(S, o = {}) {
     const p = it.plan[m0];
     const a = it.act[m0];
     return {
-      id: it.id, name: it.name, cur: it.cur, auto: it.auto, kind: it.kind,
+      id: it.id, name: it.name, cur: it.cur, auto: it.auto, kind: it.kind, group: it.group,
       plan: p, act: a, eff: eff(it, m0, s), fromPlan: closed[m0] && a == null && p > 0,
       over: a != null && p > 0 ? a / p - 1 : null,
     };
@@ -148,13 +148,20 @@ export function compute(S, o = {}) {
   const debtM = eff(debtItem, m0, 0);
   const dsr = incM > 0 ? debtM / incM : 0;
 
-  // xarajat taqsimoti (diagramma): eng katta 6 ta + "Boshqa"
+  // xarajat taqsimoti (diagramma): guruh (masalan Komunal) bitta bo'lak bo'ladi; eng katta 6 ta + "Boshqa"
   const totE = sum(rowsExp.map((r) => r.eff));
-  const order = rowsExp.map((r, i) => i).sort((a, b) => rowsExp[b].eff - rowsExp[a].eff || a - b).slice(0, 6);
-  const donut = order.filter((i) => rowsExp[i].eff > 0).map((i) => ({
-    id: rowsExp[i].id, name: rowsExp[i].name, value: rowsExp[i].eff,
-    share: totE > 0 ? rowsExp[i].eff / totE : 0,
-    label: shortName(rowsExp[i].name, 15) + ' · ' + Math.round((rowsExp[i].eff / totE) * 100) + '%',
+  const parts = [];
+  const gAt = new Map();
+  rowsExp.forEach((r) => {
+    if (!r.group) { parts.push({ id: r.id, name: r.name, eff: r.eff }); return; }
+    if (!gAt.has(r.group)) { gAt.set(r.group, parts.length); parts.push({ id: 'g:' + r.group, name: r.group, eff: 0 }); }
+    parts[gAt.get(r.group)].eff += r.eff;
+  });
+  const order = parts.map((p, i) => i).sort((a, b) => parts[b].eff - parts[a].eff || a - b).slice(0, 6);
+  const donut = order.filter((i) => parts[i].eff > 0).map((i) => ({
+    id: parts[i].id, name: parts[i].name, value: parts[i].eff,
+    share: totE > 0 ? parts[i].eff / totE : 0,
+    label: shortName(parts[i].name, 15) + ' · ' + Math.round((parts[i].eff / totE) * 100) + '%',
   }));
   const other = Math.max(0, totE - sum(donut.map((d) => d.value)));
   if (other > 0.5) {

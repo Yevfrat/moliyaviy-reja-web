@@ -82,6 +82,11 @@ export function mutate(fn, opts = {}) {
   if (!opts.silent) notify();
 }
 
+/** Ma'lumot o'zgarmagan, faqat ekranni qayta chizish kerak (masalan, filtr o'zgarganda). Saqlamaydi. */
+export function touch() {
+  notify();
+}
+
 export function setByPath(path, value, opts) {
   const parts = Array.isArray(path) ? path : String(path).split('.');
   mutate((st) => {

@@ -125,6 +125,62 @@ export function deadlineLabel(iso) {
   return p ? MONTHS[p.m - 1] + ' ' + p.y : '—';
 }
 
+// ---- sana va vaqt: "YYYY-MM-DDTHH:MM" (qurilmaning mahalliy vaqti, vaqt mintaqasisiz)
+export const WEEKDAYS = ['Yakshanba', 'Dushanba', 'Seshanba', 'Chorshanba', 'Payshanba', 'Juma', 'Shanba'];
+const p2 = (n) => String(n).padStart(2, '0');
+
+/** Sana: "2026-12-06". */
+export function isoDay(d = new Date()) {
+  return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
+}
+
+/** Hozirgi mahalliy sana va vaqt: "2026-12-06T14:32". */
+export function nowTs(d = new Date()) {
+  return isoDay(d) + 'T' + p2(d.getHours()) + ':' + p2(d.getMinutes());
+}
+
+/** "2026-12-06T14:32" -> {y, m, d, hh, mm}; noto'g'ri bo'lsa null. */
+export function parseTs(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(typeof s === 'string' ? s : '');
+  if (!m) return null;
+  const y = +m[1];
+  const mo = +m[2];
+  const d = +m[3];
+  const hh = +m[4];
+  const mm = +m[5];
+  if (mo < 1 || mo > 12 || d < 1 || d > lastDay(y, mo) || hh > 23 || mm > 59) return null;
+  return { y, m: mo, d, hh, mm };
+}
+
+/** Sana va soat maydonlarini birlashtiradi ("2026-12-06" + "14:32"); noto'g'ri bo'lsa null. */
+export function joinTs(day, clock) {
+  const ts = String(day || '') + 'T' + String(clock || '').slice(0, 5);
+  return parseTs(ts) ? ts : null;
+}
+
+export const tsDay = (ts) => String(ts).slice(0, 10);
+export const tsClock = (ts) => String(ts).slice(11, 16);
+
+/** Sanaga n kun qo'shadi (n manfiy bo'lishi mumkin): "2026-12-06", -6 -> "2026-11-30". */
+export function addDays(day, n) {
+  const p = parseISO(day);
+  if (!p) return day;
+  const t = new Date(Date.UTC(p.y, p.m - 1, p.d));
+  t.setUTCDate(t.getUTCDate() + n);
+  return t.getUTCFullYear() + '-' + p2(t.getUTCMonth() + 1) + '-' + p2(t.getUTCDate());
+}
+
+/** Kun sarlavhasi: "Bugun · 6-dekabr", "Kecha · 5-dekabr", "Juma · 4-dekabr" (boshqa yil bo'lsa yili ham yoziladi). */
+export function dayLabel(day, now = new Date()) {
+  const p = parseISO(day);
+  if (!p) return String(day);
+  const dt = new Date(p.y, p.m - 1, p.d);
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const diff = Math.round((today - dt) / 86400000);
+  const head = diff === 0 ? 'Bugun' : diff === 1 ? 'Kecha' : diff === -1 ? 'Ertaga' : WEEKDAYS[dt.getDay()];
+  return head + ' · ' + p.d + '-' + MONTHS[p.m - 1].toLowerCase() + (p.y !== now.getFullYear() ? ' ' + p.y : '');
+}
+
 /** Oy sonini "1 yil 2 oy" ko'rinishida yozadi. */
 export function monthsText(n) {
   if (!isNum(n)) return '—';

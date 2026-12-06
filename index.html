@@ -22,6 +22,8 @@
       var t = s && s.ui && s.ui.theme;
       if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
     } catch (e) { /* e'tibor bermaymiz */ }
+    /* Android ilovasi ichida ochilgan bo'lsa, maxsus ko'rinish uchun belgi qo'yamiz */
+    if (window.NativeApp) document.documentElement.classList.add('native');
   })();
 </script>
 </head>

@@ -3,6 +3,7 @@ import { PALETTE, defer, barsSVG, lineSVG, donutSVG, sparkSVG } from '../charts.
 import { esc, pct, MONTHS, MONTHS_SHORT, monthYear, addMonths } from '../format.js';
 import { scenarioSentence } from '../calc.js';
 import { icon, confirmSheet } from '../ui.js';
+import { collapse } from '../group.js';
 import * as store from '../store.js';
 import { blankState } from '../defaults.js';
 import { COL, mk, nm, ck, unit, chip, statusChip, card, head, bigMoney, pvaRow, emptyBox } from './shared.js';
@@ -120,7 +121,8 @@ function donutCard(R, i) {
 }
 
 function pvaCard(R, i) {
-  const rows = R.rowsExp.filter((r) => r.plan > 0 || r.eff > 0).sort((a, b) => b.eff - a.eff).slice(0, 6);
+  // guruh (Komunal) bitta qator bo'lib ko'rinadi
+  const rows = collapse(R.rowsExp, R.isClosed).filter((r) => r.plan > 0 || r.eff > 0).sort((a, b) => b.eff - a.eff).slice(0, 6);
   return card(head('Reja va haqiqat', '<a class="link" href="#/oy">Hammasi ' + icon('right') + '</a>', 'Xarajat toifalari · ' + esc(MONTHS[R.m0]))
     + (rows.length ? '<div class="list">' + rows.map((r) => pvaRow(R, r, 'exp')).join('') + '</div>' : '<p class="muted pad">Hali xarajat rejasi yo\'q. <a href="#/reja">Reja bo\'limiga o\'ting</a>.</p>'),
   { cls: 'c-6', i });
@@ -207,7 +209,9 @@ export function render(R, S) {
   parts.push(savingsCard(R, i++));
   parts.push(scnCard(R, S, i++));
   parts.push('<div class="c-5 stack">' + goalsCard(R, i++) + debtsCard(R, i++) + '</div>');
-  return '<div class="grid">' + parts.join('') + '</div>';
+  // eng ko'p bajariladigan amal: xarajatni varaqqa tez yozish
+  return '<div class="grid">' + parts.join('') + '</div><div class="fab-gap" aria-hidden="true"></div>'
+    + '<button type="button" class="fab" data-act="led-add" aria-label="Xarajat yozish">' + icon('plus') + '<span>Xarajat</span></button>';
 }
 
 export const actions = {
